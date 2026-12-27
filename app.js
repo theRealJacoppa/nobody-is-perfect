@@ -4,6 +4,7 @@ import { MAX_PLAYERS, MIN_PLAYERS, SOLUTION, MAX_TEXT, seated, nextMaster, shuff
 import { morph } from './ui.js';
 import { tvScreen } from './tv.js';
 import { phoneScreen, homeScreen } from './phone.js';
+import { sound, tvEvents } from './sound.js';
 
 const S = { store: null, role: 'home', code: null, pub: undefined, priv: {}, ui: {}, online: true, uid: null };
 const DAY = 864e5;
@@ -27,7 +28,11 @@ function enter(role, code) {
   subs.forEach((f) => f()); privSubs.forEach((f) => f()); leave?.(); leave = null;
   subs = []; privSubs = []; privKey = '';
   Object.assign(S, { role, code, pub: undefined, priv: {}, ui: { name: saved.get('name') || '', color: Number(saved.get('color') ?? -1), code: code || '' } });
-  if (code) subs.push(S.store.on(room('pub'), (v) => { S.pub = v?.host ? v : null; onPub(); }));
+  if (code) subs.push(S.store.on(room('pub'), (v) => {
+    const before = S.pub; S.pub = v?.host ? v : null;
+    if (role === 'tv') for (const [name, arg] of tvEvents(before, S.pub)) sound.play(name, arg);
+    onPub();
+  }));
   render();
 }
 function onPub() {
@@ -130,13 +135,8 @@ const actions = {
     const order = shuffle([...authors, SOLUTION]); S.priv.secret = { ...S.priv.secret, order };
     await S.store.update(room(), { [`priv/${game().rid}/secret/order`]: order, 'pub/game/phase': 'check' });
   },
-  async sendBack(id) {
-    const back = !S.priv.answers[id].back;
-    await S.store.update(room(), { [`priv/${game().rid}/answers/${id}/back`]: back || null, [`pub/r/${game().rid}/done/${id}`]: back ? null : true });
-  },
   async read() {
     const order = S.priv.secret.order, mine = {};
-    if (order.some((id) => S.priv.answers?.[id]?.back)) return toast('Eine zurückgegebene Antwort fehlt noch.');
     order.forEach((id, i) => { if (id !== SOLUTION) mine[id] = i; });
     await S.store.update(room(), { [`priv/${game().rid}/mine`]: mine, 'pub/game/n': order.length, 'pub/game/open': null, 'pub/game/cur': null, 'pub/game/phase': 'read' });
   },
@@ -193,6 +193,10 @@ const actions = {
   },
   again() { return S.store.update(room('pub/game'), { phase: 'lobby', tot: null, round: 0, card: null, n: null, open: null, cur: null, result: null }); },
   async quit() { await S.store.remove(room()); saved.set('tv', null); go(''); },
+  sound() {
+    const silent = !sound.running; sound.on = silent || !sound.on; saved.set('ton', sound.on ? null : 'aus');
+    if (sound.on) setTimeout(() => sound.play('go'), 150);
+  },
   full() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); },
 };
 async function act(name, arg) {
@@ -202,22 +206,36 @@ async function act(name, arg) {
 
 // ---------- Anzeige
 function render() {
-  const view = { S, g: game(), me: me(), master: isMaster(), info: roundInfo(), others: others(), all: seated(S.pub?.players), lastTv: S.role === 'home' && saved.get('tv') };
+  const view = { S, g: game(), me: me(), master: isMaster(), info: roundInfo(), others: others(), all: seated(S.pub?.players), lastTv: S.role === 'home' && saved.get('tv'), sound: sound.on && sound.running };
   const root = document.documentElement, tv = S.role === 'tv';
   root.className = tv ? 'tv' : 'phone'; root.dataset.card = (S.role !== 'home' && S.pub && game().phase !== 'lobby' && game().phase !== 'over' && game().card) || 'violett';
   morph(document.getElementById('app'), (S.online ? '' : '<div class="offline" role="alert">Keine Verbindung. Ich versuche es weiter …</div>') + (S.role === 'home' ? homeScreen(view) : tv ? tvScreen(view) : phoneScreen(view)));
   fit();
 }
-/** Großer Bildschirm: Passt der Inhalt nicht, wird alles gleichmäßig kleiner statt abgeschnitten. */
+/** Hält Texte mit data-one in einer Zeile: Sie werden kleiner statt umzubrechen, höchstens bis zum angegebenen Anteil. */
+function fitLines() {
+  const all = [...document.querySelectorAll('[data-one]')];
+  for (const el of all) { el.style.fontSize = ''; el.style.whiteSpace = 'nowrap'; }
+  const jobs = all.map((el) => [el, el.clientWidth / el.scrollWidth, parseFloat(getComputedStyle(el).fontSize), Number(el.dataset.one) || 0.6]);
+  for (const [el, room, size, least] of jobs) {
+    if (room >= 1) continue;
+    el.style.fontSize = `${size * Math.max(least, room * 0.985)}px`;
+    if (room * 0.985 < least) el.style.whiteSpace = '';
+  }
+}
+/** Großer Bildschirm: Reicht die Höhe nicht, wird alles gleichmäßig kleiner statt abgeschnitten. */
 function fit() {
-  const root = document.documentElement; root.style.removeProperty('--fit');
-  if (S.role !== 'tv') return;
-  for (let f = 0.96; f > 0.6 && root.scrollHeight > innerHeight + 1; f -= 0.04) root.style.setProperty('--fit', f);
+  const root = document.documentElement, main = document.querySelector('main'); root.style.removeProperty('--fit');
+  if (S.role !== 'tv' || !main) return;
+  fitLines();
+  for (let f = 0.96; f > 0.6 && main.offsetHeight > innerHeight + 1; f -= 0.04) { root.style.setProperty('--fit', f); fitLines(); }
 }
 addEventListener('resize', fit); document.fonts?.ready.then(fit);
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
-  const [name, ...arg] = b.dataset.do.split(':'); act(name, arg.join(':')); keepAwake();
+  const [name, ...arg] = b.dataset.do.split(':');
+  act(name, arg.join(':')); keepAwake();
+  if (S.role === 'tv' || name === 'create' || name === 'resume') sound.unlock(render);
 });
 document.addEventListener('input', (e) => { const f = e.target.dataset.field; if (!f) return; if (f === 'code') e.target.value = e.target.value.replace(/\D/g, ''); S.ui[f] = e.target.value; render(); });
 document.addEventListener('keydown', (e) => {
@@ -229,7 +247,7 @@ document.addEventListener('keydown', (e) => {
 let lock = null;
 async function keepAwake() { if (S.role === 'home' || document.hidden || (lock && !lock.released)) return; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* nicht unterstützt */ } }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) keepAwake();
+  if (!document.hidden) { keepAwake(); if (S.role === 'tv' && sound.on && !sound.running) sound.unlock(render); }
   if (S.role !== 'phone' || !me()) return;
   const watched = ['write', 'check', 'vote', 'tf'].includes(game().phase) && !isMaster();
   if (document.hidden) { hiddenAt = watched ? Date.now() : 0; if (watched) S.store.set(room('pub/away/' + S.uid), true).catch(() => {}); return; }
@@ -244,6 +262,7 @@ function route() {
   enter(m ? (m[1] ? 'tv' : 'phone') : 'home', m ? m[2] : null); keepAwake();
 }
 addEventListener('hashchange', route);
+sound.on = saved.get('ton') !== 'aus';
 try {
   S.store = await openStore(); S.uid = S.store.uid;
   S.store.connected((on) => { clearTimeout(render.t); if (on) { S.online = true; render(); } else render.t = setTimeout(() => { S.online = false; render(); }, 3000); });

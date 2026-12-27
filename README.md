@@ -32,6 +32,10 @@ Die Seite wird aus dem Branch `main` veröffentlicht (**Settings > Pages**). Jed
 
 Das Menü oben rechts auf dem iPad hilft, wenn jemand geht, später dazukommt oder der Spielmacher ausfällt.
 
+Bei der blauen und violetten Karte liest der Spielmacher die Antworten auf seinem Handy mit, sobald sie abgeschickt sind, ohne Namen.
+
+**Töne** kommen nur vom großen Bildschirm. Der Lautsprecher neben dem Menü schaltet sie aus und ein. Browser erlauben Töne erst nach einer Berührung: Nach dem Neuladen der Seite einmal auf das iPad tippen. Bleibt es still, ist das iPad vielleicht stummgeschaltet.
+
 ## Ausprobieren ohne Firebase
 
     python3 -m http.server 4823

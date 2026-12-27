@@ -48,3 +48,15 @@ test('Regeln: Schreiben', () => {
   assert.ok(can('tv', 'rooms/1234', null)); assert.ok(!can('x', 'rooms/1234', null));
   const old = structuredClone(room); old.rooms[1234].pub.created = Date.now() - 9e7; assert.ok(as('x').canWrite('rooms/1234', old, { rooms: {} }));
 });
+test('Töne: jede Änderung am Tisch meldet genau den passenden Ton', async () => {
+  const { tvEvents, SOUNDS } = await import('../sound.js'), base = { players: { a: {}, b: {} }, game: { rid: 1, phase: 'write' } };
+  const ev = (change, from = base) => { const n = structuredClone(from); change(n); return tvEvents(from, n).map((x) => x[0]); };
+  assert.deepEqual(tvEvents(undefined, base), []); assert.deepEqual(ev(() => {}), []);
+  assert.deepEqual(ev((n) => { n.players.c = {}; }), ['join']); assert.deepEqual(ev((n) => { n.game.card = 'blau'; }), ['card']);
+  assert.deepEqual(ev((n) => { n.r = { 1: { done: { a: true } } }; }), ['done']); assert.deepEqual(ev((n) => { n.game.phase = 'check'; }), ['mix']);
+  const read = { ...base, game: { rid: 1, phase: 'read', open: ['x'], cur: 0 } };
+  assert.deepEqual(ev((n) => { n.game.open.push('y'); n.game.cur = 1; }, read), ['reveal']);
+  assert.deepEqual(ev((n) => { n.game.cur = 0; }, { ...read, game: { ...read.game, open: ['x', 'y'], cur: 1 } }), ['again']);
+  assert.deepEqual(ev((n) => { n.game.rid = 2; }), ['round']); assert.deepEqual(ev((n) => { n.away = { a: true }; }), []);
+  for (const phase of ['lobby', 'check', 'read', 'vote', 'tf', 'det', 'result', 'over']) assert.ok(ev((n) => { n.game.phase = phase; }).every((x) => SOUNDS[x]), phase);
+});

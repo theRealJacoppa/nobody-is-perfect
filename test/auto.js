@@ -8,7 +8,7 @@ export const text = (id) => win(id).document.getElementById('app').innerText.rep
 export const errors = [];
 for (const f of document.querySelectorAll('iframe')) { const c = f.contentWindow.console, e = c.error.bind(c); c.error = (...a) => { errors.push(f.id + ': ' + a.map(String).join(' ')); e(...a); }; f.contentWindow.addEventListener('error', (x) => errors.push(f.id + ': ' + x.message)); }
 export async function until(what, test, ms = 5000) { for (let t = 0; t < ms; t += 25) { try { const v = test(); if (v) return v; } catch { /* noch nicht da */ } await sleep(25); } throw new Error('Zeit abgelaufen: ' + what + (errors.length ? ' | ' + errors.join(' | ') : '')); }
-export async function press(id, action) { const b = await until(`${id} ${action}`, () => { const x = win(id).document.querySelector(`[data-do="${action}"]`); return x && !x.disabled && x; }); b.click(); await sleep(15); }
+export async function press(id, action) { const b = await until(`${id} ${action}`, () => { const x = win(id).document.querySelector(`[data-do="${action}"]`); return x && !x.disabled && x; }); b.dispatchEvent(new (win(id).MouseEvent)('click', { bubbles: true, cancelable: true })); await sleep(15); }
 export async function fill(id, field, value) { const f = await until(`${id} Feld ${field}`, () => win(id).document.querySelector(`[data-field=${field}]`)); f.value = value; f.dispatchEvent(new (win(id).Event)('input', { bubbles: true })); }
 export const room = () => Object.values(JSON.parse(localStorage.getItem('nip-demo')).rooms)[0];
 export const game = () => room().pub.game;
@@ -36,10 +36,43 @@ export async function voteAll(tips) {
   for (const [who, whose] of Object.entries(tips)) { await press(idOf(who), 'pick:' + at(whose)); await press(idOf(who), 'vote'); }
 }
 
-// Misst auf jedem Bildschirm, ob etwas übersteht: Breite nie, Höhe nur als Hinweis.
+// Misst jeden Bildschirm: Was steht über, welche Texte brechen auf dem großen Bildschirm um?
 export const report = [];
-export async function measure(step, sizes = [[375, 553], [390, 664], [430, 740]], tvs = [[1024, 768], [1180, 820], [1366, 1024], [1920, 1080], [1280, 640]]) {
-  const look = async (f, list) => { const old = f.style.cssText; for (const [w, h] of list) { f.style.cssText = `display:block;position:fixed;left:-9999px;width:${w}px;height:${h}px;transform:none`; await sleep(60); const d = f.contentWindow.document, r = d.documentElement; const wide = [...d.querySelectorAll('#app *')].filter((e) => !e.closest('svg') && e.getClientRects().length && (e.getBoundingClientRect().right > w + 1 || e.getBoundingClientRect().left < -1 || (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).display !== 'inline'))).map((e) => e.className || e.tagName);
-    const over = r.scrollHeight - h; if (wide.length || over > 1) report.push(`${step} ${f.id} ${w}x${h}: ${wide.length ? 'BREITE ' + [...new Set(wide)].join(',') + ' ' : ''}${over > 1 ? 'höher um ' + over : ''}`); } f.style.cssText = old; };
-  for (const f of document.querySelectorAll('iframe')) await look(f, f.id === 'tv' ? tvs : sizes);
+export const IPADS = [[1180, 746], [1133, 670], [1080, 735], [1366, 950], [1024, 690], [1440, 900], [820, 1106]];
+const lines = (el) => { const r = document.createRange(), tops = []; for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) { r.selectNodeContents(n); const t = new Set([...r.getClientRects()].map((b) => Math.round(b.top))); tops.push(t.size); } return Math.max(0, ...tops); };
+export async function measure(step, sizes = [[375, 553], [390, 664]], tvs = IPADS) {
+  const look = async (f, list, tv) => { const old = f.style.cssText; for (const [w, h] of list) { f.style.cssText = `display:block;position:fixed;left:-9999px;width:${w}px;height:${h}px;transform:none`; await sleep(40);
+    f.contentWindow.dispatchEvent(new (f.contentWindow.Event)('resize')); for (const a of f.contentWindow.document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+    const d = f.contentWindow.document, main = d.querySelector('main'), shown = [...d.querySelectorAll('#app *')].filter((e) => !e.closest('svg') && e.getClientRects().length);
+    const wide = shown.filter((e) => e.offsetWidth && e.scrollWidth > e.clientWidth + 1 && !['inline', 'inline-block'].includes(getComputedStyle(e).display) && getComputedStyle(e).textOverflow !== 'ellipsis' && !e.matches('.screen, .tvs, .confetti')).map((e) => e.className || e.tagName);
+    const wraps = tv ? shown.filter((e) => lines(e) > 1).map((e) => e.textContent.trim().slice(0, 48)) : [], over = main.offsetHeight - h;
+    if (wide.length || over > (tv ? 1 : 130) || wraps.length) report.push(`${step} ${f.id} ${w}x${h}:${wide.length ? ' BREITE ' + [...new Set(wide)].join(',') : ''}${over > 1 ? ' HÖHE +' + over : ''}${wraps.length ? ' UMBRUCH ' + wraps.join(' | ') : ''}`); } f.style.cssText = old; };
+  await Promise.all([...document.querySelectorAll('iframe')].map((f) => look(f, f.id === 'tv' ? tvs : sizes, f.id === 'tv')));
+}
+// Ein ganzes Spiel mit allen Bildschirmen: violett, grün, Ende. Punkte werden unabhängig nachgerechnet.
+export async function tour(look = async () => {}) {
+  const out = {}, g = game, all = phones();
+  await setup(); await sleep(60); await look('Tisch');
+  const first = g().master; await press(first, 'start'); await until('Runde', () => g().phase === 'write'); await look('Karte ziehen');
+  for (const card of ['violett', 'blau']) {
+    const m = g().master, pl = all.filter((i) => i !== m);
+    await press(m, 'card:' + card); await sleep(40);
+    for (const id of pl.slice(1)) { await fill(id, 'draft', card === 'blau' ? LIES[nameOf(id)] + ', und zwar schon seit dem Jahr 1874 in ganz Bayern' : LIES[nameOf(id)]); await press(id, 'send'); }
+    await fill(m, 'sol', card === 'blau' ? 'Weil die Schafe sonst vom Deich gefallen wären' : 'Weibliches Kaninchen'); await press(m, 'mix'); await sleep(60); await look(card + ' schreiben');
+    out[card + ' live'] = pl.slice(1).filter((id) => text(m).includes(LIES[nameOf(id)])).length + ' von ' + (pl.length - 1);
+    await fill(pl[0], 'draft', LIES[nameOf(pl[0])]); await press(pl[0], 'send'); await until('gesammelt', () => g().phase === 'check'); await sleep(60); await look(card + ' gemischt');
+    await press(m, 'read'); await until('lesen', () => g().phase === 'read');
+    const n = g().n; for (let i = 0; i < n; i++) { await sleep(620); await press(m, 'reveal'); if (i === 3) await look(card + ' vorlesen'); }
+    await press(m, 'openVote'); await until('tippen', () => g().phase === 'vote');
+    const order = Object.values(room().priv[g().rid].secret.order), exp = {};
+    for (const [i, id] of pl.entries()) { let k = (i * 3 + 1) % n; if (order[k] === id) k = (k + 1) % n; const a = order[k]; exp[a === '*' ? id : a] = (exp[a === '*' ? id : a] || 0) + (a === '*' ? 2 : 3); await press(id, 'pick:' + k); if (i === pl.length - 1) await look(card + ' tippen'); await press(id, 'vote'); }
+    await sleep(60); await press(m, 'resolve'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look(card + ' Ergebnis');
+    out[card] = all.every((id) => (g().result.pts?.[id]?.p || 0) === (exp[id] || 0)); await press(m, 'next'); await until('neu', () => g().phase === 'write');
+  }
+  const m = g().master; await press(m, 'card:gruen'); await sleep(40); await look('grün vorlesen'); await press(m, 'openTruth'); await until('tf', () => g().phase === 'tf');
+  for (const id of all.slice(1)) await press(id, 'tf:' + (id === m ? 1 : 0)); await sleep(60); await look('grün tippen'); await press(all[0], 'tf:0'); await until('det', () => g().phase === 'det'); await sleep(60); await look('Detektor');
+  await press(m, 'truth:0'); await press(m, 'resolveTruth'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look('grün Ergebnis');
+  out.gruen = all.every((id) => (g().result.pts?.[id]?.p || 0) === (id === m ? 0 : 2));
+  await press(m, 'askEnd'); await press(m, 'end'); await until('Ende', () => g().phase === 'over'); await sleep(60); await look('Ende');
+  return out;
 }

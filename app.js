@@ -1,6 +1,6 @@
 // Ablauf: Zustand empfangen, Aktionen ausführen, Bildschirm zeichnen.
 import { openStore } from './store.js';
-import { MAX_PLAYERS, MIN_PLAYERS, SOLUTION, MAX_TEXT, seated, nextMaster, shuffle, newCode, score, scoreTruth, addTotals } from './game.js';
+import { JOIN, MAX_PLAYERS, MIN_PLAYERS, SOLUTION, MAX_TEXT, authors, fieldCard, places, seated, nextMaster, shuffle, newCode, score, scoreTruth, addTotals, walk } from './game.js';
 import { morph } from './ui.js';
 import { tvScreen } from './tv.js';
 import { phoneScreen, homeScreen } from './phone.js';
@@ -14,6 +14,8 @@ const game = () => S.pub?.game || {};
 const me = () => S.pub?.players?.[S.uid];
 const isMaster = () => !!S.uid && game().master === S.uid;
 const roundInfo = () => S.pub?.r?.[game().rid] || {};
+const seats = () => seated(S.pub?.players).map(([id]) => id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const others = () => seated(S.pub?.players).filter(([id]) => id !== game().master);
 const query = new URLSearchParams(location.search), mark = `nip-${query.get('als') || query.get('geraet') || ''}-`;
 const saved = { get: (k) => { try { return localStorage.getItem(mark + k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(mark + k) : localStorage.setItem(mark + k, v); } catch { /* privater Modus */ } } };
@@ -30,7 +32,11 @@ function enter(role, code) {
   Object.assign(S, { role, code, pub: undefined, priv: {}, ui: { name: saved.get('name') || '', color: Number(saved.get('color') ?? -1), code: code || '' } });
   if (code) subs.push(S.store.on(room('pub'), (v) => {
     const before = S.pub; S.pub = v?.host ? v : null;
-    if (role === 'tv') for (const [name, arg] of tvEvents(before, S.pub)) sound.play(name, arg);
+    if (S.pub?.game?.card === 'violett') S.pub.game.card = 'rosa'; // Spiele aus der ersten Fassung
+    if (role === 'tv') {
+      for (const [name, arg] of tvEvents(before, S.pub)) sound.play(name, arg);
+      if (before && before.game?.phase !== 'move' && game().phase === 'move') stroll();
+    }
     onPub();
   }));
   render();
@@ -58,7 +64,7 @@ function subscribePrivate() {
   const g = game(), key = me() && g.rid ? `${g.rid}/${isMaster()}` : '';
   if (key === privKey) return;
   privKey = key; privSubs.forEach((f) => f()); privSubs = []; S.priv = {};
-  Object.assign(S.ui, { draft: '', sol: '', edit: false, pick: null, truth: null, confirm: false });
+  Object.assign(S.ui, { draft: '', sol: '', edit: false, pick: null, truth: null, confirm: false, sel: [], twin: false });
   if (!key) return;
   const listen = (name, path) => privSubs.push(S.store.on(room(`priv/${g.rid}/${path}`), (v) => { S.priv[name] = v; auto(); render(); }));
   listen('vote', `votes/${S.uid}`);
@@ -74,12 +80,14 @@ function auto() {
 const allIn = (what, withMaster) => (withMaster ? seated(S.pub?.players) : others()).every(([id]) => roundInfo()[what]?.[id]);
 
 function startRound(master, fresh = {}) {
-  const g = game();
-  return S.store.update(room('pub/game'), { phase: 'write', rid: (g.rid || 0) + 1, round: g.round || 1, master, card: null, n: null, open: null, cur: null, result: null, ...fresh });
+  const g = game(), pos = fresh.pos || g.pos;
+  // Die Farbe des Feldes, auf dem der Spielmacher steht, bestimmt die Karte.
+  return S.store.update(room('pub/game'), { phase: 'write', rid: (g.rid || 0) + 1, round: g.round || 1, master, card: fieldCard(places(pos, seats())[master]), n: null, open: null, cur: null, result: null, ...fresh });
 }
 function publish(result, all) {
   const pts = Object.fromEntries(Object.entries(all).filter(([id]) => S.pub.players[id]));
-  return S.store.update(room('pub/game'), { phase: 'result', result: { ...result, pts }, tot: addTotals(game().tot, pts) });
+  const from = places(game().pos, seats()), { to, bonus, win } = walk(from, pts, seats());
+  return S.store.update(room('pub/game'), { phase: 'result', result: { ...result, pts, from, bonus, win }, pos: to, tot: addTotals(game().tot, pts) });
 }
 const stillHere = (votes) => Object.fromEntries(Object.entries(votes || {}).filter(([id]) => S.pub.players[id]));
 
@@ -92,7 +100,7 @@ const actions = {
       const code = newCode(), old = await S.store.get(`rooms/${code}/pub`);
       if (old && Date.now() - old.created < DAY) continue;
       if (old) await S.store.remove(`rooms/${code}`);
-      await S.store.set(`rooms/${code}/pub`, { host: S.uid, created: Date.now(), game: { phase: 'lobby', rid: 0, round: 0, showAway: true } });
+      await S.store.set(`rooms/${code}/pub`, { host: S.uid, created: Date.now(), game: { phase: 'lobby', rid: 0, round: 0, showAway: true, opts: { board: true, twin: true, hit: true } } });
       saved.set('tv', code); go('tv' + code); return;
     }
     toast('Gerade ist kein Spielcode frei. Versuch es gleich noch einmal.');
@@ -110,16 +118,27 @@ const actions = {
     await S.store.claim(room('pub/game/master'), S.uid);
   },
   color(c) { S.ui.color = Number(c); },
-  beFirst() { return S.store.set(room('pub/game/master'), S.uid); },
   async up(id) {
-    const ids = seated(S.pub.players), start = Math.max(0, ids.findIndex(([x]) => x === S.uid)), round = [...ids.slice(start), ...ids.slice(0, start)], i = round.findIndex(([x]) => x === id);
-    if (i < 2) return;
+    const ids = seated(S.pub.players), round = [...ids], i = round.findIndex(([x]) => x === id);
+    if (i < 1) return;
     // Zwei Nachbarn tauschen: die Plätze werden danach fortlaufend neu vergeben.
     [round[i - 1], round[i]] = [round[i], round[i - 1]];
     await S.store.update(room('pub/players'), Object.fromEntries(round.map(([x], k) => [`${x}/seat`, k + 1])));
   },
   showAway() { return S.store.set(room('pub/game/showAway'), !game().showAway); },
-  start() { if (seated(S.pub.players).length < MIN_PLAYERS) return toast('Ihr müsst mindestens zu dritt sein.'); return startRound(S.uid, { round: 1, tot: null }); },
+  opt(k) { return S.store.set(room('pub/game/opts/' + k), game().opts?.[k] === false); },
+  /** Der erste Spielmacher wird ausgelost: Das Licht läuft im Kreis und wird langsamer. */
+  async start() {
+    const ids = seats(), first = shuffle(ids)[0], steps = ids.length * Math.ceil(14 / ids.length) + ids.indexOf(first);
+    if (ids.length < MIN_PLAYERS) return toast('Ihr müsst mindestens zu dritt sein.');
+    if (S.ui.draw) return;
+    const code = S.code, gone = () => S.code !== code || game().phase !== 'lobby';
+    for (let i = 0; i <= steps; i++) { S.ui.draw = { hot: ids[i % ids.length] }; sound.play('tick'); render(); await sleep(70 + 330 * (i / steps) ** 4); if (gone()) return; }
+    S.ui.draw = { hot: first, done: true }; sound.play('sign'); render(); await sleep(1900);
+    if (gone()) return;
+    S.ui.draw = null; const now = seats(); if (now.length < MIN_PLAYERS) return;
+    await startRound(now.includes(first) ? first : now[0], { round: 1, tot: null, pos: Object.fromEntries(now.map((id) => [id, 0])) });
+  },
 
   // Spielmacher: normale Runde
   card(k) { return S.store.set(room('pub/game/card'), k); },
@@ -135,31 +154,51 @@ const actions = {
     const order = shuffle([...authors, SOLUTION]); S.priv.secret = { ...S.priv.secret, order };
     await S.store.update(room(), { [`priv/${game().rid}/secret/order`]: order, 'pub/game/phase': 'check' });
   },
+  // Ähnliche Antworten: Antippen wählt aus, höchstens zwei zugleich.
+  sel(x) { const s = S.ui.sel || []; S.ui.twin = false; S.ui.sel = s.includes(x) ? s.filter((y) => y !== x) : [...s, x].slice(-2); },
+  twin() { S.ui.twin = true; },
+  twin0() { Object.assign(S.ui, { sel: [], twin: false }); },
+  /** Doppellüge: Beide teilen sich einen Buchstaben, vorgelesen wird die gewählte Fassung. */
+  keep(x) {
+    const order = S.priv.secret.order, other = S.ui.sel.find((y) => y !== x); if (!order.includes(x) || !order.includes(other)) return;
+    Object.assign(S.ui, { sel: [], twin: false });
+    return S.store.set(room(`priv/${game().rid}/secret/order`), order.filter((y) => y !== other).map((y) => (y === x ? x + JOIN + other : y)));
+  },
+  split(x) { S.ui.sel = []; return S.store.set(room(`priv/${game().rid}/secret/order`), S.priv.secret.order.flatMap((y) => (y === x ? authors(y) : [y]))); },
+  /** Zufallstreffer: Die Antwort trifft die Lösung und kommt aus dem Spiel. */
+  hit(x) {
+    const { order, hits } = S.priv.secret, rest = order.filter((y) => y !== x);
+    if (rest.length < 2) return toast('Dann bliebe nur noch die Lösung übrig.');
+    S.ui.sel = []; return S.store.update(room(`priv/${game().rid}/secret`), { order: rest, hits: { ...hits, ...Object.fromEntries(authors(x).map((id) => [id, true])) } });
+  },
+  unhit(id) { const { order, hits } = S.priv.secret; return S.store.update(room(`priv/${game().rid}/secret`), { order: [...order, id], hits: { ...hits, [id]: null } }); },
   async read() {
-    const order = S.priv.secret.order, mine = {};
-    order.forEach((id, i) => { if (id !== SOLUTION) mine[id] = i; });
+    const order = S.priv.secret.order, mine = {}; S.ui.sel = [];
+    order.forEach((x, i) => { if (x !== SOLUTION) for (const id of authors(x)) mine[id] = i; });
     await S.store.update(room(), { [`priv/${game().rid}/mine`]: mine, 'pub/game/n': order.length, 'pub/game/open': null, 'pub/game/cur': null, 'pub/game/phase': 'read' });
   },
   async reveal() {
     if (Date.now() - lastReveal < 600) return; // ein Doppeltipp soll keine Antwort überspringen
     lastReveal = Date.now();
     const i = (game().open || []).length, id = S.priv.secret.order[i]; if (id === undefined) return;
-    await S.store.update(room('pub/game'), { [`open/${i}`]: id === SOLUTION ? S.priv.secret.sol : S.priv.answers[id].t, cur: i });
+    await S.store.update(room('pub/game'), { [`open/${i}`]: id === SOLUTION ? S.priv.secret.sol : S.priv.answers[authors(id)[0]].t, cur: i });
   },
   show(i) { return S.store.set(room('pub/game/cur'), Number(i)); },
   openVote() { return S.store.update(room('pub/game'), { phase: 'vote', cur: null }); },
   async resolve() {
     const order = S.priv.secret.order, votes = stillHere(S.priv.votes); delete votes[S.uid];
-    await publish({ right: order.indexOf(SOLUTION), order, votes }, score(order, votes));
+    await publish({ right: order.indexOf(SOLUTION), order, votes, hits: S.priv.secret.hits || null }, score(order, votes));
   },
   // Spielmacher: grüne Karte
   openTruth() { return S.store.set(room('pub/game/phase'), 'tf'); },
   lockTruth() { return S.store.set(room('pub/game/phase'), 'det'); },
   truth(v) { S.ui.truth = v === '1'; },
   async resolveTruth() {
-    if (S.ui.truth == null) return toast('Was steht im Detektor: Wahrheit oder Lüge?');
+    if (S.ui.truth == null) return toast('Was sagt der Dekodierer: wahr oder unwahr?');
     const votes = stillHere(S.priv.votes); await publish({ truth: S.ui.truth, votes }, scoreTruth(S.ui.truth, votes));
   },
+  walk() { return S.store.set(room('pub/game/phase'), 'move'); },
+  finish() { return S.store.set(room('pub/game/phase'), 'over'); },
   next() { return startRound(nextMaster(S.pub.players, S.uid), { round: game().round + 1 }); },
   askEnd() { S.ui.confirm = !S.ui.confirm; },
   end() { S.ui.menu = false; return S.store.update(room('pub/game'), { phase: 'over' }); },
@@ -183,15 +222,18 @@ const actions = {
   },
 
   // Großer Bildschirm
-  menu() { S.ui.menu = !S.ui.menu; S.ui.confirm = false; S.ui.kick = null; },
+  board() { S.ui.board = !S.ui.board; S.ui.menu = false; },
+  shift(arg) { const [id, n] = arg.split(':'), p = places(game().pos, seats())[id]; return S.store.set(room('pub/game/pos/' + id), Math.max(0, p + Number(n))); },
+  enterAt(arg) { const [id, how] = arg.split(':'); return S.store.set(room('pub/game/pos/' + id), how === 'start' ? 0 : places(game().pos, seats())[id]); },
+  menu() { S.ui.board = false; S.ui.menu = !S.ui.menu; S.ui.confirm = false; S.ui.kick = null; },
   askKick(id) { S.ui.kick = id; },
   async makeMaster(id) { S.ui.menu = false; await (game().phase === 'lobby' ? S.store.set(room('pub/game/master'), id) : startRound(id)); },
   async kick(id) {
     const players = { ...S.pub.players }, wasMaster = game().master === id, next = nextMaster(players, id); delete players[id];
     if (wasMaster) { if (game().phase === 'lobby' || next === id) await S.store.set(room('pub/game/master'), next === id ? null : next); else if (game().phase !== 'over') await startRound(next); }
-    await S.store.update(room('pub'), { [`players/${id}`]: null, [`on/${id}`]: null });
+    await S.store.update(room('pub'), { [`players/${id}`]: null, [`on/${id}`]: null, [`game/pos/${id}`]: null });
   },
-  again() { return S.store.update(room('pub/game'), { phase: 'lobby', tot: null, round: 0, card: null, n: null, open: null, cur: null, result: null }); },
+  again() { return S.store.update(room('pub/game'), { phase: 'lobby', pos: null, tot: null, round: 0, card: null, n: null, open: null, cur: null, result: null }); },
   async quit() { await S.store.remove(room()); saved.set('tv', null); go(''); },
   sound() {
     const silent = !sound.running; sound.on = silent || !sound.on; saved.set('ton', sound.on ? null : 'aus');
@@ -204,11 +246,42 @@ async function act(name, arg) {
   render();
 }
 
+// ---------- Großer Bildschirm: Figuren laufen, Plätze ziehen
+async function stroll() {
+  const g = game(), end = places(g.pos, seats()), at = { ...end, ...g.result?.from }, bonus = g.result?.bonus || {}, ids = Object.keys(end);
+  const gone = () => game().rid !== g.rid || game().phase !== 'move', far = Math.max(1, ...ids.map((id) => end[id] - at[id])), pace = Math.max(130, Math.min(380, 3600 / far));
+  const run = async (goal) => { for (let n = 0; ids.some((id) => at[id] < goal(id)); n++) { for (const id of ids) if (at[id] < goal(id)) at[id]++; S.ui.at = { ...at }; sound.play('step', n); render(); await sleep(pace); if (gone()) return; } };
+  S.ui.at = { ...at }; S.ui.sign = false; render(); await sleep(1100);
+  if (!gone()) await run((id) => end[id] - (bonus[id] || 0));
+  if (!gone() && Object.keys(bonus).length) { S.ui.sign = true; sound.play('sign'); render(); await sleep(1500); if (!gone()) await run((id) => end[id]); }
+  S.ui.at = null; S.ui.sign = false; if (!gone() && g.result?.win) sound.play('go'); render();
+}
+/** Gesichter im Kreis umsetzen: Die anderen rücken schon beim Ziehen auf. */
+const ringSpot = (e) => { const r = document.querySelector('.ring')?.getBoundingClientRect(); return r && { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }; };
+document.addEventListener('pointerdown', (e) => {
+  const id = e.target.closest?.('[data-drag]')?.dataset.drag; if (!id || S.role !== 'tv' || S.ui.draw || e.button) return;
+  e.preventDefault(); S.ui.drag = { id, order: seats(), ...ringSpot(e) }; render();
+});
+document.addEventListener('pointermove', (e) => {
+  const d = S.ui.drag, p = d && ringSpot(e); if (!p) return;
+  const n = d.order.length, slot = Math.round(((Math.atan2(p.y - 50, p.x - 50) * 180) / Math.PI + 450) / (360 / n)) % n, rest = seats().filter((x) => x !== d.id);
+  rest.splice(slot, 0, d.id); S.ui.drag = { ...d, ...p, order: rest }; render();
+});
+const drop = (e) => {
+  const d = S.ui.drag; if (!d) return; S.ui.drag = null;
+  if (e.type === 'pointerup' && String(d.order) !== String(seats())) {
+    const ids = d.order.filter((id) => S.pub.players[id]); ids.forEach((id, i) => { S.pub.players[id].seat = i + 1; }); sound.play('again');
+    S.store.update(room('pub/players'), Object.fromEntries(ids.map((id, i) => [`${id}/seat`, i + 1]))).catch(() => toast('Das hat nicht geklappt. Prüf die Internetverbindung.'));
+  }
+  render();
+};
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+
 // ---------- Anzeige
 function render() {
-  const view = { S, g: game(), me: me(), master: isMaster(), info: roundInfo(), others: others(), all: seated(S.pub?.players), lastTv: S.role === 'home' && saved.get('tv'), sound: sound.on && sound.running };
+  const view = { S, g: game(), me: me(), master: isMaster(), info: roundInfo(), others: others(), all: seated(S.pub?.players), lastTv: S.role === 'home' && saved.get('tv'), sound: sound.on && sound.running, opt: (k) => game().opts?.[k] !== false };
   const root = document.documentElement, tv = S.role === 'tv';
-  root.className = tv ? 'tv' : 'phone'; root.dataset.card = (S.role !== 'home' && S.pub && game().phase !== 'lobby' && game().phase !== 'over' && game().card) || 'violett';
+  root.className = tv ? 'tv' : 'phone'; root.dataset.card = (S.role !== 'home' && S.pub && game().phase !== 'lobby' && !['over', 'move'].includes(game().phase) && game().card) || 'keine';
   morph(document.getElementById('app'), (S.online ? '' : '<div class="offline" role="alert">Keine Verbindung. Ich versuche es weiter …</div>') + (S.role === 'home' ? homeScreen(view) : tv ? tvScreen(view) : phoneScreen(view)));
   fit();
 }

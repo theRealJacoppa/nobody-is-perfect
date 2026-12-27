@@ -15,9 +15,12 @@ export const game = () => room().pub.game;
 export const phones = () => [...document.querySelectorAll('#phones iframe')].map((f) => f.id);
 export const nameOf = (id) => room().pub.players[id].name, idOf = (name) => Object.keys(room().pub.players).find((k) => nameOf(k) === name);
 
+/** Schalter, die vor dem Start ausgeschaltet werden, zum Beispiel off.push('board'). */
+export const off = [];
 export async function setup() {
   await press('tv', 'create'); const code = await until('Code', () => win('tv').location.hash.slice(3));
   for (const [i, id] of phones().entries()) { await fill(id, 'code', code); await press(id, 'find'); await fill(id, 'name', names[i]); await press(id, 'join'); await until('Platz', () => room().pub.players?.[id]); await sleep(5); }
+  for (const k of off) { await press('tv', 'opt:' + k); await until('Schalter ' + k, () => game().opts[k] === false); }
   return code;
 }
 export async function writeRound(card, solution, lies = LIES) {
@@ -46,33 +49,91 @@ export async function measure(step, sizes = [[375, 553], [390, 664]], tvs = IPAD
     const d = f.contentWindow.document, main = d.querySelector('main'), shown = [...d.querySelectorAll('#app *')].filter((e) => !e.closest('svg') && e.getClientRects().length);
     const wide = shown.filter((e) => e.offsetWidth && e.scrollWidth > e.clientWidth + 1 && !['inline', 'inline-block'].includes(getComputedStyle(e).display) && getComputedStyle(e).textOverflow !== 'ellipsis' && !e.matches('.screen, .tvs, .confetti')).map((e) => e.className || e.tagName);
     const wraps = tv ? shown.filter((e) => lines(e) > 1).map((e) => e.textContent.trim().slice(0, 48)) : [], over = main.offsetHeight - h;
+    // Spielfeld: Titel und Listen dürfen weder die Felder noch den Rand berühren.
+    const hit = tv && [...d.querySelectorAll('.inner')].some((x) => { const box = x.getBoundingClientRect(), all = [...x.querySelectorAll('h1, li, .cta')].map((e) => e.getBoundingClientRect()), field = [...d.querySelectorAll('.board > svg rect')].map((e) => e.getBoundingClientRect()); return all.some((b) => b.top < 0 || b.bottom > h || b.left < 0 || b.right > w || field.some((q) => b.left < q.right - 1 && b.right > q.left + 1 && b.top < q.bottom - 1 && b.bottom > q.top + 1)); });
+    if (hit) report.push(`${step} ${w}x${h}: INHALT BERÜHRT FELDER`);
     if (wide.length || over > (tv ? 1 : 130) || wraps.length) report.push(`${step} ${f.id} ${w}x${h}:${wide.length ? ' BREITE ' + [...new Set(wide)].join(',') : ''}${over > 1 ? ' HÖHE +' + over : ''}${wraps.length ? ' UMBRUCH ' + wraps.join(' | ') : ''}`); } f.style.cssText = old; };
   await Promise.all([...document.querySelectorAll('iframe')].map((f) => look(f, f.id === 'tv' ? tvs : sizes, f.id === 'tv')));
 }
-// Ein ganzes Spiel mit allen Bildschirmen: violett, grün, Ende. Punkte werden unabhängig nachgerechnet.
-export async function tour(look = async () => {}) {
-  const out = {}, g = game, all = phones();
-  await setup(); await sleep(60); await look('Tisch');
-  const first = g().master; await press(first, 'start'); await until('Runde', () => g().phase === 'write'); await look('Karte ziehen');
-  for (const card of ['violett', 'blau']) {
-    const m = g().master, pl = all.filter((i) => i !== m);
-    await press(m, 'card:' + card); await sleep(40);
-    for (const id of pl.slice(1)) { await fill(id, 'draft', card === 'blau' ? LIES[nameOf(id)] + ', und zwar schon seit dem Jahr 1874 in ganz Bayern' : LIES[nameOf(id)]); await press(id, 'send'); }
-    await fill(m, 'sol', card === 'blau' ? 'Weil die Schafe sonst vom Deich gefallen wären' : 'Weibliches Kaninchen'); await press(m, 'mix'); await sleep(60); await look(card + ' schreiben');
-    out[card + ' live'] = pl.slice(1).filter((id) => text(m).includes(LIES[nameOf(id)])).length + ' von ' + (pl.length - 1);
-    await fill(pl[0], 'draft', LIES[nameOf(pl[0])]); await press(pl[0], 'send'); await until('gesammelt', () => g().phase === 'check'); await sleep(60); await look(card + ' gemischt');
-    await press(m, 'read'); await until('lesen', () => g().phase === 'read');
-    const n = g().n; for (let i = 0; i < n; i++) { await sleep(620); await press(m, 'reveal'); if (i === 3) await look(card + ' vorlesen'); }
-    await press(m, 'openVote'); await until('tippen', () => g().phase === 'vote');
-    const order = Object.values(room().priv[g().rid].secret.order), exp = {};
-    for (const [i, id] of pl.entries()) { let k = (i * 3 + 1) % n; if (order[k] === id) k = (k + 1) % n; const a = order[k]; exp[a === '*' ? id : a] = (exp[a === '*' ? id : a] || 0) + (a === '*' ? 2 : 3); await press(id, 'pick:' + k); if (i === pl.length - 1) await look(card + ' tippen'); await press(id, 'vote'); }
-    await sleep(60); await press(m, 'resolve'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look(card + ' Ergebnis');
-    out[card] = all.every((id) => (g().result.pts?.[id]?.p || 0) === (exp[id] || 0)); await press(m, 'next'); await until('neu', () => g().phase === 'write');
-  }
-  const m = g().master; await press(m, 'card:gruen'); await sleep(40); await look('grün vorlesen'); await press(m, 'openTruth'); await until('tf', () => g().phase === 'tf');
-  for (const id of all.slice(1)) await press(id, 'tf:' + (id === m ? 1 : 0)); await sleep(60); await look('grün tippen'); await press(all[0], 'tf:0'); await until('det', () => g().phase === 'det'); await sleep(60); await look('Detektor');
-  await press(m, 'truth:0'); await press(m, 'resolveTruth'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look('grün Ergebnis');
-  out.gruen = all.every((id) => (g().result.pts?.[id]?.p || 0) === (id === m ? 0 : 2));
-  await press(m, 'askEnd'); await press(m, 'end'); await until('Ende', () => g().phase === 'over'); await sleep(60); await look('Ende');
+/** Spiel vom großen Bildschirm starten: auslosen lassen und warten, bis die erste Runde läuft. */
+export async function start(look = async () => {}) {
+  await press('tv', 'start'); await sleep(600); await look('Auslosen'); await until('Runde', () => game().phase === 'write', 12000);
+}
+// Unabhängige Nachrechnung der Laufleiste, absichtlich anders geschrieben als in game.js.
+const PLATES = [[9, 4], [16, 5], [23, 3], [28, 5]];
+export function expected(before, points) {
+  const ids = Object.keys(before), now = {}; for (const id of ids) now[id] = before[id] + (points[id] || 0);
+  if (ids.some((id) => now[id] >= 36)) return now;
+  const back = ids.reduce((m, id) => Math.min(m, now[id]), 99), out = { ...now };
+  for (const id of ids) if (now[id] === back) for (const [k, plus] of PLATES) if (before[id] <= k && now[id] >= k + 1) out[id] += plus;
   return out;
+}
+const CARD_AT = 'B r b g b r r g b r b b r g b r b r r g b r b r r g b r b r g b r b r b'.toLowerCase().split(' ');
+/** Eine blaue oder rosa Runde. choose(Reihenfolge, Spieler, Nummer) bestimmt die Tipps; edit greift vor dem Vorlesen ein. */
+export async function textRound({ look = async () => {}, card, solution = 'Weibliches Kaninchen', lies = LIES, edit, choose } = {}) {
+  const g = game, m = g().master, all = phones(), pl = all.filter((i) => i !== m), before = { ...Object.fromEntries(all.map((id) => [id, 0])), ...g().pos };
+  if (card) { await press(m, 'card:' + card); await sleep(40); } else card = g().card;
+  for (const id of pl.slice(1)) { await fill(id, 'draft', lies[nameOf(id)]); await press(id, 'send'); }
+  await fill(m, 'sol', solution); await press(m, 'mix'); await sleep(60); await look(card + ' schreiben');
+  const live = pl.slice(1).every((id) => text(m).includes(lies[nameOf(id)]));
+  await fill(pl[0], 'draft', lies[nameOf(pl[0])]); await press(pl[0], 'send'); await until('gesammelt', () => g().phase === 'check'); await sleep(60); await look(card + ' gemischt');
+  if (edit) await edit(m);
+  await press(m, 'read'); await until('lesen', () => g().phase === 'read');
+  const n = g().n; for (let i = 0; i < n; i++) { await sleep(620); await press(m, 'reveal'); if (i === Math.min(3, n - 1)) await look(card + ' vorlesen'); }
+  await press(m, 'openVote'); await until('tippen', () => g().phase === 'vote');
+  const order = Object.values(room().priv[g().rid].secret.order), pts = {}, add = (id, k) => { pts[id] = (pts[id] || 0) + k; };
+  for (const [i, id] of pl.entries()) {
+    const own = order.findIndex((x) => x.split('+').includes(id)); let k = choose ? choose(order, id, i) : (i * 3 + 1) % n; if (k === own) k = (k + 1) % n;
+    if (order[k] === '*') add(id, 2); else for (const a of order[k].split('+')) add(a, 3);
+    await press(id, 'pick:' + k); if (i === pl.length - 1) await look(card + ' tippen'); await press(id, 'vote');
+  }
+  await sleep(60); await press(m, 'resolve'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look(card + ' Ergebnis');
+  const to = expected(before, pts);
+  return { card, live, order, pts, punkte: all.every((id) => (g().result.pts?.[id]?.p || 0) === (pts[id] || 0)), felder: all.every((id) => g().pos[id] === to[id]), bonus: g().result.bonus || null, win: g().result.win || null };
+}
+/** Nach dem Ergebnis weiter: mit Spielfeld laufen erst die Figuren. Prüft auch die Farbe der nächsten Karte. */
+export async function onward(look = async () => {}) {
+  const g = game, m = g().master;
+  if (g().opts.board) { await press(m, 'walk'); await until('Zug', () => g().phase === 'move'); await until('Figuren stehen', () => !win('tv').document.querySelector('.steps-list') || win('tv').document.querySelector('.inner h1'), 3000); await sleep(200); await look('Spielfeld'); }
+  if (g().result.win) { await press(m, 'finish'); await until('Ende', () => g().phase === 'over'); return 'Ende'; }
+  await press(m, 'next'); await until('neue Runde', () => g().phase === 'write');
+  return g().card === { b: 'blau', r: 'rosa', g: 'gruen' }[CARD_AT[(g().pos[g().master] || 0) % 36]] ? 'Kartenfarbe passt' : 'KARTENFARBE FALSCH';
+}
+// Ein ganzes Spiel mit allen Bildschirmen: blau, rosa, grün, Ende. Punkte und Felder werden unabhängig nachgerechnet.
+export async function tour(look = async () => {}) {
+  const out = {}, g = game, all = phones(), long = Object.fromEntries(Object.entries(LIES).map(([k, v]) => [k, v + ', und zwar schon seit dem Jahr 1874 in ganz Bayern']));
+  await setup(); await sleep(60); await look('Tisch'); await start(look); await look('Karte ziehen');
+  out.start = g().card === 'blau' && all.includes(g().master) && all.every((id) => g().pos[id] === 0);
+  for (const card of ['blau', 'rosa']) {
+    const r = await textRound({ look, card, solution: card === 'blau' ? 'Weil die Schafe sonst vom Deich gefallen wären' : undefined, lies: card === 'blau' ? long : LIES });
+    out[card] = r.live && r.punkte && r.felder ? 'stimmt' : r; out[card + ' danach'] = await onward(look);
+  }
+  const m = g().master, other = all.filter((id) => id !== m), before = { ...g().pos };
+  await press(m, 'card:gruen'); await sleep(40); await look('grün vorlesen'); await press(m, 'openTruth'); await until('tf', () => g().phase === 'tf');
+  await press(m, 'tf:1'); for (const id of other.slice(1)) await press(id, 'tf:0'); await sleep(60); await look('grün tippen'); await press(other[0], 'tf:0'); await until('det', () => g().phase === 'det'); await sleep(60); await look('Dekodierer');
+  await press(m, 'truth:0'); await press(m, 'resolveTruth'); await until('Ergebnis', () => g().phase === 'result'); await sleep(60); await look('grün Ergebnis');
+  const pts = Object.fromEntries(other.map((id) => [id, 2])), to = expected(before, pts);
+  out.gruen = all.every((id) => (g().result.pts?.[id]?.p || 0) === (pts[id] || 0) && g().pos[id] === to[id]); out.gruenDanach = await onward(look);
+  await press('tv', 'board'); await sleep(60); await look('Brett nachsehen'); await press('tv', 'board');
+  await press('tv', 'menu'); await sleep(60); await look('Menü'); await press('tv', 'askEnd'); await press('tv', 'end'); await until('Ende', () => g().phase === 'over'); await sleep(60); await look('Ende');
+  return out;
+}
+
+/** Spielt zufällig weiter, bis jemand im Ziel ist: mit Doppellügen, Zufallstreffern und Zahlenschildern. */
+export async function marathon(max = 20) {
+  const log = [], any = (a) => a[Math.floor(Math.random() * a.length)]; await setup(); await start();
+  for (let i = 0; i < max; i++) {
+    const lies = Object.fromEntries(phones().map((id, k) => [nameOf(id), `Lüge ${i}.${k} von jemandem`]));
+    if (game().card === 'gruen') await press(game().master, 'card:' + any(['blau', 'rosa']));
+    let extra = '';
+    const r = await textRound({ lies, choose: (o) => (Math.random() < 0.45 ? o.indexOf('*') : Math.floor(Math.random() * o.length)), edit: async (m) => {
+      const list = () => Object.values(room().priv[game().rid].secret.order).filter((x) => x !== '*');
+      if (Math.random() < 0.6 && list().length > 2) { const [a, b] = list().sort(() => Math.random() - 0.5); await press(m, 'sel:' + a); await press(m, 'sel:' + b); await press(m, 'twin'); await press(m, 'keep:' + b); await sleep(40); extra += ' Doppellüge'; if (!list().includes(b + '+' + a)) throw new Error('Doppellüge fehlt'); }
+      if (Math.random() < 0.5 && list().length > 2) { const x = any(list()); await press(m, 'sel:' + x); await press(m, 'hit:' + x); await sleep(40); extra += ' Zufallstreffer'; if (list().includes(x)) throw new Error('Zufallstreffer noch da'); }
+    } });
+    const bad = !(r.punkte && r.felder && r.live), next = await onward();
+    log.push(`${i + 1}${bad ? ' FALSCH ' + JSON.stringify(r) : ' ok'}${extra}${r.bonus ? ' Schild ' + JSON.stringify(r.bonus) : ''} ${next}`);
+    if (next === 'Ende') { const p = game().pos, best = Math.max(...Object.values(p)), w = phones().filter((id) => p[id] === best); log.push(`Sieger ${Object.values(game().result.win).sort().join() === w.sort().join() ? 'richtig' : 'FALSCH'}, Stand ${Object.values(p).join('/')}`); break; }
+  }
+  return log;
 }

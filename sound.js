@@ -25,6 +25,7 @@ const run = (c, d, notes, gap, dur, vol, at = 0) => notes.forEach((n, i) => tone
 
 export const SOUNDS = {
   join: (c, d, i = 0) => { tone(c, d, N[STEPS[i % 10]], 0, 0.28, 0.6, 'triangle'); tone(c, d, N[STEPS[i % 10]] * 2, 0.07, 0.22, 0.2); },
+  leave: (c, d) => { tone(c, d, N.A4, 0, 0.22, 0.5, 'triangle'); tone(c, d, N.E4, 0.13, 0.22, 0.45, 'triangle'); tone(c, d, N.C4, 0.26, 0.4, 0.4, 'triangle', 220); },
   round: (c, d) => { swish(c, d, 0, 0.3, 0.35, 900); run(c, d, ['G4', 'C5'], 0.12, 0.25, 0.4, 0.08); },
   card: (c, d) => { swish(c, d, 0, 0.14, 0.6); swish(c, d, 0.09, 0.14, 0.5, 2200); tone(c, d, N.G4, 0.16, 0.3, 0.35, 'triangle'); },
   done: (c, d) => { tone(c, d, 620, 0, 0.09, 0.5, 'triangle', 480); tone(c, d, N.E5, 0.07, 0.16, 0.28); },
@@ -33,6 +34,8 @@ export const SOUNDS = {
   reveal: (c, d, i = 0) => { swish(c, d, 0, 0.13, 0.6); tone(c, d, N[STEPS[i % 10]], 0.09, 0.35, 0.5, 'triangle'); },
   again: (c, d) => swish(c, d, 0, 0.12, 0.45),
   tick: (c, d) => tone(c, d, 740, 0, 0.07, 0.35, 'triangle', 620),
+  step: (c, d, i = 0) => tone(c, d, 420 + (i % 8) * 45, 0, 0.08, 0.38, 'triangle', 340 + (i % 8) * 45),
+  sign: (c, d) => { run(c, d, ['G4', 'C5', 'E5', 'G5'], 0.07, 0.2, 0.42); tone(c, d, N.C6, 0.3, 0.5, 0.18); },
   hush: (c, d) => { tone(c, d, N.G3, 0, 1.1, 0.5, 'triangle'); tone(c, d, N.C4, 0.35, 1.1, 0.4, 'triangle'); },
   // Passt zeitlich zu den Animationen der Auflösung: erst die Lösung, dann die Nasen.
   result: (c, d, r) => {
@@ -66,8 +69,9 @@ export function tvEvents(a, b) {
   if (!a?.game || !b?.game) return [];
   const g = b.game, o = a.game, n = (x) => Object.values(x || {}).filter((v) => v != null).length, list = [];
   if (n(b.players) > n(a.players)) list.push(['join', n(b.players) - 1]);
+  if (n(b.players) < n(a.players)) list.push(['leave']);
   if (g.rid !== o.rid) return [...list, ['round']];
-  if (g.phase !== o.phase) return [...list, [{ write: 'round', lobby: 'round', check: 'mix', read: 'go', vote: 'go', tf: 'go', det: 'hush', result: 'result', over: 'over' }[g.phase], g.result]];
+  if (g.phase !== o.phase) return [...list, [{ write: 'round', lobby: 'round', check: 'mix', read: 'go', vote: 'go', tf: 'go', det: 'hush', result: 'result', move: 'go', over: 'over' }[g.phase], g.result]];
   if (g.card && g.card !== o.card) list.push(['card']);
   if (n(g.open) > n(o.open)) list.push(['reveal', n(g.open) - 1]);
   else if (g.cur != null && g.cur !== o.cur) list.push(['again']);

@@ -28,7 +28,7 @@ Die Seite wird aus dem Branch `main` veröffentlicht (**Settings > Pages**). Jed
 1. iPad: Adresse öffnen, **Neues Spiel aufbauen**.
 2. Handys: QR-Code scannen, Namen und Farbe wählen.
 3. iPad: Gesichter im Kreis so ziehen, wie ihr sitzt, Schalter einstellen, **Spiel starten**. Der erste Spielleiter wird ausgelost.
-4. Am Ende auf dem iPad **Beenden und alles löschen**. Damit sind Namen und Antworten aus der Datenbank entfernt.
+4. Am Ende auf dem iPad **Beenden und alles löschen**. Damit sind Namen und Antworten aus der Datenbank entfernt. Vergesst ihr es, löscht das iPad das Spiel selbst, sobald ihr die Seite dort wieder öffnet und sich über einen Tag lang nichts getan hat. Safari vergisst Seiten allerdings, die man etwa eine Woche lang nicht benutzt. Dann bleibt das Spiel liegen. Mit **Teilen > Zum Home-Bildschirm** merkt sich das iPad die Seite länger.
 
 Das Menü oben rechts auf dem iPad hilft, wenn jemand geht, später dazukommt oder der Spielleiter ausfällt.
 

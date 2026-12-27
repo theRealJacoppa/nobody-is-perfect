@@ -34,6 +34,7 @@ function enter(role, code) {
     const before = S.pub; S.pub = v?.host ? v : null;
     if (S.pub?.game?.card === 'violett') S.pub.game.card = 'rosa'; // Spiele aus der ersten Fassung
     if (role === 'tv') {
+      if (S.pub) saved.set('tvzeit', Date.now());
       for (const [name, arg] of tvEvents(before, S.pub)) sound.play(name, arg);
       if (before && before.game?.phase !== 'move' && game().phase === 'move') stroll();
     }
@@ -322,6 +323,7 @@ let lock = null;
 async function keepAwake() { if (S.role === 'home' || document.hidden || (lock && !lock.released)) return; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* nicht unterstützt */ } }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { keepAwake(); if (S.role === 'tv' && sound.on && !sound.running) sound.unlock(render); }
+  if (!document.hidden && S.role !== 'phone' && S.store) tidy().then(render).catch(() => {});
   if (S.role !== 'phone' || !me()) return;
   const watched = ['write', 'check', 'vote', 'tf'].includes(game().phase) && !isMaster();
   if (document.hidden) { hiddenAt = watched ? Date.now() : 0; if (watched) S.store.set(room('pub/away/' + S.uid), true).catch(() => {}); return; }
@@ -330,6 +332,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------- Start
+/** Vergessene Spiele: Hat sich im letzten Spiel dieses Bildschirms seit über einem Tag nichts getan, wird es beim Öffnen gelöscht. */
+async function tidy() {
+  const code = saved.get('tv'), old = (t) => Date.now() - (Number(t) || 0) > DAY; if (!code || !old(saved.get('tvzeit'))) return;
+  const pub = await S.store.get(`rooms/${code}/pub`), mine = pub?.host === S.uid;
+  if (mine && !old(pub.created)) return;
+  if (mine) await S.store.remove(`rooms/${code}`);
+  if (saved.get('tv') === code) { saved.set('tv', null); saved.set('tvzeit', null); } // sonst gehört der Code inzwischen einer anderen Runde
+}
 function go(hash) { if (location.hash.slice(1) !== hash) { history.replaceState(null, '', location.pathname + location.search + (hash ? '#' + hash : '')); } route(); }
 function route() {
   const m = location.hash.match(/^#(tv)?(\d{4})$/);
@@ -340,6 +350,7 @@ sound.on = saved.get('ton') !== 'aus';
 try {
   S.store = await openStore(); S.uid = S.store.uid;
   S.store.connected((on) => { clearTimeout(render.t); if (on) { S.online = true; render(); } else render.t = setTimeout(() => { S.online = false; render(); }, 3000); });
+  await Promise.race([tidy().catch(() => {}), sleep(4000)]); // klappt es nicht, dann beim nächsten Mal
   route();
 } catch (e) {
   console.error(e);

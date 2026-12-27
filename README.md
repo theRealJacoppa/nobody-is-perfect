@@ -1,6 +1,6 @@
 # Nobody is perfect: Antworten am Handy
 
-Spielhilfe für das Brettspiel. Alle tippen ihre Antworten am Handy, der Spielmacher liest vor, das iPad zeigt A bis J. Das Spielfeld läuft wahlweise auf dem iPad mit, oder ihr zieht auf dem echten Brett. Karten und Dekodierer bleiben auf dem Tisch.
+Spielhilfe für das Brettspiel. Alle tippen ihre Antworten am Handy, der Spielleiter liest vor, das iPad zeigt A bis J. Das Spielfeld läuft wahlweise auf dem iPad mit, oder ihr zieht auf dem echten Brett. Karten und Dekodierer bleiben auf dem Tisch.
 
 Privates Hilfsmittel für den Spieleabend, keine offizielle App des Verlags. Fragen und Karten sind nicht enthalten, ihr braucht das Spiel selbst.
 
@@ -27,23 +27,23 @@ Die Seite wird aus dem Branch `main` veröffentlicht (**Settings > Pages**). Jed
 
 1. iPad: Adresse öffnen, **Neues Spiel aufbauen**.
 2. Handys: QR-Code scannen, Namen und Farbe wählen.
-3. iPad: Gesichter im Kreis so ziehen, wie ihr sitzt, Schalter einstellen, **Spiel starten**. Der erste Spielmacher wird ausgelost.
+3. iPad: Gesichter im Kreis so ziehen, wie ihr sitzt, Schalter einstellen, **Spiel starten**. Der erste Spielleiter wird ausgelost.
 4. Am Ende auf dem iPad **Beenden und alles löschen**. Damit sind Namen und Antworten aus der Datenbank entfernt.
 
-Das Menü oben rechts auf dem iPad hilft, wenn jemand geht, später dazukommt oder der Spielmacher ausfällt.
+Das Menü oben rechts auf dem iPad hilft, wenn jemand geht, später dazukommt oder der Spielleiter ausfällt.
 
 **Schalter vor dem Start:**
 
 - **Spielfeld zeigen:** An heißt, die Figuren laufen auf dem iPad. Aus heißt, ihr zieht auf dem echten Brett, und die App sagt nach jeder Runde an, wer wie weit zieht. Das Brett lässt sich trotzdem jederzeit öffnen (Symbol links neben dem Lautsprecher). Dort korrigiert ihr mit Minus und Plus, falls sich jemand verzogen hat.
-- **Doppellüge:** Der Spielmacher tippt vor dem Vorlesen zwei ähnliche Antworten an und wählt, welche er vorliest. Beide Erfinder bekommen die Felder.
-- **Zufallstreffer:** Hat jemand die Lösung erraten, nimmt der Spielmacher diese Antwort heraus. Dafür gibt es keine Lügenpunkte, mittippen darf die Person trotzdem.
+- **Doppellüge:** Der Spielleiter tippt vor dem Vorlesen zwei ähnliche Antworten an und wählt, welche er vorliest. Beide Erfinder bekommen die Felder.
+- **Zufallstreffer:** Hat jemand die Lösung erraten, nimmt der Spielleiter diese Antwort heraus. Dafür gibt es keine Lügenpunkte, mittippen darf die Person trotzdem.
 - **App verlassen melden:** Zeigt an, wenn jemand beim Schreiben oder Tippen die App verlässt.
 
 Wer mitten im Spiel dazukommt, startet beim Letzten oder am Start. Das wählt ihr auf dem iPad.
 
-Bei der blauen und rosa Karte liest der Spielmacher die Antworten auf seinem Handy mit, sobald sie abgeschickt sind, ohne Namen.
+Bei der blauen und rosa Karte liest der Spielleiter die Antworten auf seinem Handy mit, sobald sie abgeschickt sind, ohne Namen.
 
-Beim Aufdecken zeigen die Handys der anderen nur das eigene Gesicht. Die Antworten stehen dann allein auf dem großen Bildschirm, damit alle in die Runde schauen.
+Beim Aufdecken verraten die Handys der anderen keine Antworten, dort steht nur „Schau auf den Bildschirm“. So schauen alle in die Runde.
 
 **Töne** kommen nur vom großen Bildschirm. Der Lautsprecher neben dem Menü schaltet sie aus und ein. Browser erlauben Töne erst nach einer Berührung: Nach dem Neuladen der Seite einmal auf das iPad tippen. Bleibt es still, ist das iPad vielleicht stummgeschaltet.
 
@@ -55,6 +55,6 @@ Dann `http://localhost:4823/test/tisch.html` öffnen: großer Bildschirm und vie
 
 ## Punkte
 
-Richtiger Tipp 2 Felder, jeder Reingelegte 3 Felder. Bei der grünen Karte 2 Felder für alle, die richtig liegen, auch für den Spielmacher.
+Richtiger Tipp 2 Felder, jeder Reingelegte 3 Felder. Bei der grünen Karte 2 Felder für alle, die richtig liegen, auch für den Spielleiter.
 
-Zahlenschild: Wer nach dem Ziehen Letzter ist und dabei ein Schild übersprungen hat, zieht um die Zahl weiter. Die Kartenfarbe richtet sich nach dem Feld, auf dem der Spielmacher steht, und lässt sich auf seinem Handy ändern. Sobald jemand das Ziel erreicht, ist Schluss, und wer am weitesten vorn steht, gewinnt.
+Zahlenschild: Wer nach dem Ziehen Letzter ist und dabei ein Schild übersprungen hat, zieht um die Zahl weiter. Die Kartenfarbe richtet sich nach dem Feld, auf dem der Spielleiter steht, und lässt sich auf seinem Handy ändern. Sobald jemand das Ziel erreicht, ist Schluss, und wer am weitesten vorn steht, gewinnt.

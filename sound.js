@@ -33,14 +33,26 @@ export const SOUNDS = {
   go: (c, d) => run(c, d, ['G4', 'C5', 'E5'], 0.11, 0.24, 0.42),
   reveal: (c, d, i = 0) => { swish(c, d, 0, 0.13, 0.6); tone(c, d, N[STEPS[i % 10]], 0.09, 0.35, 0.5, 'triangle'); },
   again: (c, d) => swish(c, d, 0, 0.12, 0.45),
+  undo: (c, d) => { tone(c, d, N.E5, 0, 0.1, 0.3, 'triangle'); tone(c, d, 480, 0.08, 0.16, 0.38, 'triangle', 360); },
+  all: (c, d) => run(c, d, ['E5', 'G5', 'C6'], 0.08, 0.2, 0.36),
+  ask: (c, d) => { run(c, d, ['G4', 'G4'], 0.14, 0.14, 0.4); tone(c, d, N.D5, 0.3, 0.5, 0.42, 'triangle', N.E5); },
+  tap: (c, d) => tone(c, d, 820, 0, 0.06, 0.3, 'triangle', 680),
+  toggle: (c, d, on) => { tone(c, d, on ? N.G4 : N.C5, 0, 0.1, 0.35, 'triangle'); tone(c, d, on ? N.C5 : N.G4, 0.07, 0.18, 0.35, 'triangle'); },
+  panel: (c, d, open) => { swish(c, d, 0, 0.16, 0.45, open ? 2000 : 1200); tone(c, d, open ? N.C5 : N.G4, 0.05, 0.16, 0.24, 'triangle'); },
+  lift: (c, d) => tone(c, d, 460, 0, 0.1, 0.32, 'triangle', 640),
   tick: (c, d) => tone(c, d, 740, 0, 0.07, 0.35, 'triangle', 620),
   step: (c, d, i = 0) => tone(c, d, 420 + (i % 8) * 45, 0, 0.08, 0.38, 'triangle', 340 + (i % 8) * 45),
   sign: (c, d) => { run(c, d, ['G4', 'C5', 'E5', 'G5'], 0.07, 0.2, 0.42); tone(c, d, N.C6, 0.3, 0.5, 0.18); },
+  land: (c, d) => { tone(c, d, N.G4, 0, 0.2, 0.36, 'triangle'); tone(c, d, N.C4, 0.12, 0.45, 0.42, 'triangle'); },
+  win: (c, d, at = 0) => { run(c, d, ['G4', 'C5', 'E5', 'G5', 'C6'], 0.09, 0.26, 0.42, at); tone(c, d, N.E6, at + 0.42, 0.7, 0.16); },
+  hello: (c, d) => { swish(c, d, 0, 0.25, 0.3, 1000); run(c, d, ['C4', 'G4', 'C5', 'E5'], 0.1, 0.24, 0.4, 0.05); },
+  bye: (c, d) => run(c, d, ['G5', 'E5', 'C5', 'G4'], 0.12, 0.24, 0.36),
   hush: (c, d) => { tone(c, d, N.G3, 0, 1.1, 0.5, 'triangle'); tone(c, d, N.C4, 0.35, 1.1, 0.4, 'triangle'); },
   // Passt zeitlich zu den Animationen der Auflösung: erst die Lösung, dann die Nasen.
   result: (c, d, r) => {
     run(c, d, ['C5', 'E5', 'G5', 'C6'], 0.09, 0.28, 0.42, 1);
     if (Object.values(r?.pts || {}).some((x) => x.f)) tone(c, d, 280, 2.2, 0.55, 0.32, 'sine', 640);
+    if (r?.cheer) SOUNDS.win(c, d, 2.9);
   },
   over: (c, d) => { run(c, d, ['C5', 'E5', 'G5', 'E5', 'G5', 'C6'], 0.13, 0.26, 0.42); tone(c, d, N.E6, 0.78, 0.9, 0.16); },
 };
@@ -58,6 +70,8 @@ export const sound = {
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   },
   play(name, arg) { if (this.on && this.running) SOUNDS[name]?.(ctx, out, arg); },
+  /** Nach einer Berührung: Beim allerersten Mal braucht der Browser einen Moment, bis er Töne spielt. */
+  soon(name, arg) { ctx?.resume().then(() => this.play(name, arg)).catch(() => {}); },
 };
 /** Zum Prüfen: rechnet einen Ton ohne Lautsprecher aus. */
 export async function renderSound(name, arg) {
@@ -71,11 +85,15 @@ export function tvEvents(a, b) {
   if (n(b.players) > n(a.players)) list.push(['join', n(b.players) - 1]);
   if (n(b.players) < n(a.players)) list.push(['leave']);
   if (g.rid !== o.rid) return [...list, ['round']];
-  if (g.phase !== o.phase) return [...list, [{ write: 'round', lobby: 'round', check: 'mix', read: 'go', vote: 'go', tf: 'go', det: 'hush', result: 'result', move: 'go', over: 'over' }[g.phase], g.result]];
+  if (g.phase !== o.phase) return [...list, [{ write: 'round', lobby: 'round', check: 'mix', read: 'go', vote: 'ask', tf: 'ask', det: 'hush', result: 'result', move: 'go', over: 'over' }[g.phase], g.result && { ...g.result, cheer: g.opts?.board === false && g.result.win?.length }]];
   if (g.card && g.card !== o.card) list.push(['card']);
   if (n(g.open) > n(o.open)) list.push(['reveal', n(g.open) - 1]);
   const ra = a.r?.[g.rid] || {}, rb = b.r?.[g.rid] || {};
-  if (n(rb.done) > n(ra.done)) list.push(['done']);
-  if (n(rb.voted) > n(ra.voted)) list.push(['tick']);
+  // Kommt etwas dazu, klingt es kurz. Sind damit alle fertig, klingt es nach Abschluss.
+  const people = Object.keys(b.players || {}).filter((id) => id !== g.master), full = (x) => people.every((id) => x?.[id]);
+  for (const [what, name, phase] of [['done', 'done', 'write'], ['voted', 'tick', 'vote']]) {
+    if (n(rb[what]) > n(ra[what])) list.push([g.phase === phase && full(rb[what]) ? 'all' : name]);
+    if (n(rb[what]) < n(ra[what])) list.push(['undo']);
+  }
   return list;
 }

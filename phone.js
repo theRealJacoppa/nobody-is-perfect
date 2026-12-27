@@ -1,15 +1,15 @@
-// Handy: Startseite, Spieler und Spielmacher.
+// Handy: Startseite, Spieler und Spielleiter.
 import { LETTERS, SOLUTION, MAX_TEXT, authors, nextMaster } from './game.js';
 import { boxes, CARDS, COLORS, COLOR_NAMES, esc, face, icon, list, plural, tally, tileColor, truthIcon, zahl, Zahl } from './ui.js';
 
 const P = (v, id) => v.S.pub.players?.[id] || { name: 'jemand', color: 9 };
 const master = (v) => esc(P(v, v.g.master).name);
 const cta = (text, action, extra = '') => `<div class="foot"><button type="button" class="cta ${extra}" data-do="${action}">${text}</button></div>`;
-const bar = (v) => `<div class="bar"><span>${face(v.me.color, 36)}<b>${esc(v.me.name)}</b></span><span>${v.master ? '<em>Spielmacher</em>' : ''}Runde ${v.g.round}</span></div>`;
+const bar = (v) => `<div class="bar"><span>${face(v.me.color, 36)}<b>${esc(v.me.name)}</b></span><span>${v.master ? '<em>Spielleiter</em>' : ''}Runde ${v.g.round}</span></div>`;
 /** kind: Klasse fürs Aussehen. part: unterscheidet Seiten gleicher Art, damit jede neue Seite eingeblendet wird. */
 const scr = (kind, html, part = '') => `<main class="screen ${kind}" data-k="${kind}${part}">${html}</main>`;
 
-/** Eingegangene Antworten für den Spielmacher, in fester Zufallsreihenfolge und ohne Namen. */
+/** Eingegangene Antworten für den Spielleiter, in fester Zufallsreihenfolge und ohne Namen. */
 const hash = (s) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 const arrived = ({ S, g, others, info }) => others.filter(([id]) => info.done?.[id] && S.priv.answers?.[id]?.t).map(([id]) => [hash(id + g.rid), S.priv.answers[id].t]).sort((a, b) => a[0] - b[0]).map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join('');
 
@@ -58,8 +58,8 @@ function collected(v) {
   const mine = info.done?.[S.uid];
   return scr('wait', `${bar(v)}<h1 class="display h-m">Alles eingesammelt</h1><p class="big">${mine ? `${master(v)} mischt.` : 'Diesmal ohne deine Antwort. Mittippen kannst du trotzdem.'}</p><div class="portrait">${face(v.me.color, 210)}</div>`, 'gesammelt');
 }
-// Beim Aufdecken schauen alle auf den großen Bildschirm: Das Handy zeigt nur das eigene Gesicht.
-const listen = (v) => scr('listen', `<div class="portrait" role="img" aria-label="Schau auf den großen Bildschirm">${face(v.me.color, 260)}</div>`);
+// Beim Aufdecken schauen alle auf den großen Bildschirm: Das Handy verrät keine Antworten.
+const listen = (v) => scr('wait', `${bar(v)}<h1 class="display h-m">${master(v)} liest vor</h1><p class="big">Schau auf den Bildschirm.</p><div class="portrait">${face(v.me.color, 210)}</div>`, 'lesen');
 function vote(v) {
   const { S, g, info, others } = v, locked = !!info.voted?.[S.uid], own = S.priv.mine ?? null, pick = locked ? S.priv.vote : S.ui.pick, miss = others.filter(([id]) => !info.voted?.[id]).length;
   return scr('vote', `${bar(v)}<h1 class="display h-s">Was stimmt?</h1>${boxes(g.open, pick, own, locked, v.me.color)}
@@ -92,14 +92,14 @@ function result(v) {
   const n = P(v, next);
   return scr('result', `${bar(v)}<div class="portrait">${face(v.me.color, x.f > 2 ? 100 : x.f > 1 ? 130 : 170, x.f, x.r)}</div>
 <div class="score"><span class="display">${sum ? '+' + sum : 0}</span><h1>${won ? 'Du bist im Ziel!' : sum ? `${v.opt('board') ? '' : 'Zieh '}${plural(sum, 'Feld', 'Felder')} vor` : 'Du bleibst stehen'}</h1></div>
-<ul class="lines">${lines.join('')}</ul>${r.win ? '' : `<div class="next">${face(n.color, 48)}<span>${next === S.uid ? 'Als Nächstes bist du Spielmacher.' : `Als Nächstes ist ${esc(n.name)} Spielmacher.`}</span></div>`}`);
+<ul class="lines">${lines.join('')}</ul>${r.win ? '' : `<div class="next">${face(n.color, 48)}<span>${next === S.uid ? 'Als Nächstes bist du Spielleiter.' : `Als Nächstes ist ${esc(n.name)} Spielleiter.`}</span></div>`}`);
 }
 function over(v) {
   const t = v.g.tot?.[v.S.uid] || { f: 0, r: 0 }, won = (v.g.result?.win || []).includes(v.S.uid);
   return scr('over', `<h1 class="display h-l">${won ? 'Gewonnen!' : 'Das war’s!'}</h1><div class="portrait">${face(v.me.color, t.f > 2 ? 90 : 150, t.f, t.r > 0)}</div><p class="big center">Du hast ${tally(t, ' und ')}.</p>`);
 }
 
-// ---------- Spielmacher
+// ---------- Spielleiter
 const noteOf = (v, id) => (v.S.pub.on && !v.S.pub.on[id] ? 'nicht verbunden' : v.g.showAway && v.S.pub.away?.[id] ? 'gerade weg' : v.g.showAway && v.info.gone?.[id] ? 'war kurz weg' : '');
 function waiting(v, people, hint, button) {
   const miss = people.filter(([id]) => !v.info.voted?.[id]), n = people.length - miss.length;

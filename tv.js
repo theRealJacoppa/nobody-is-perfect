@@ -7,7 +7,7 @@ import { CARDS, COLORS, esc, face, fan, icon, list, tileColor } from './ui.js';
 const who = (v) => (id) => v.S.pub.players?.[id] || { name: 'jemand', color: 9 };
 const address = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const badge = (g) => (g.card ? `<span class="badge"><i style="background:${CARDS[g.card].color}"></i>${CARDS[g.card].title}${g.phase !== 'write' ? ': ' + CARDS[g.card].cat : ''}</span>` : '<span class="badge"><i></i>Neue Karte</span>');
-const top = (v) => `<div class="top">${badge(v.g)}<span class="round">Runde ${v.g.round}, Spielmacher <strong>${esc(who(v)(v.g.master).name)}</strong>${face(who(v)(v.g.master).color, 48)}</span></div>`;
+const top = (v) => `<div class="top">${badge(v.g)}<span class="round">Runde ${v.g.round}, Spielleiter <strong>${esc(who(v)(v.g.master).name)}</strong>${face(who(v)(v.g.master).color, 48)}</span></div>`;
 
 export function tvScreen(v) {
   const { S, g } = v;
@@ -94,7 +94,7 @@ function moves(v) {
   const why = (id) => [pts[id].r && 'richtig', pts[id].f && `${pts[id].f} reingelegt`].filter(Boolean).join(', ');
   return `<div class="moves${move.length > 6 ? ' dense' : ''}"><h2 class="display" data-one=".6">${move.length ? 'So weit zieht ihr' : 'Niemand zieht'}</h2>
 <ul>${move.map((id) => `<li>${face(who(v)(id).color, move.length > 6 ? 42 : 56, pts[id].f, pts[id].r)}<span><b data-one=".6">${esc(who(v)(id).name)}</b><small data-one=".7">${why(id)}</small>${tell && plus[id] ? `<em>Zahlenschild +${plus[id]}</em>` : ''}</span><strong class="display">+${tell ? sum(id) : pts[id].p}</strong></li>`).join('')}</ul>
-${win.length ? (tell ? `<div class="next">${win.map((id) => face(who(v)(id).color, 56)).join('')}<span><b>${esc(list(win.map((id) => who(v)(id).name)))}</b><br>${win.length > 1 ? 'sind' : 'ist'} im Ziel!</span></div>` : '') : `<div class="next">${face(next.color, 56)}<span>Nächster Spielmacher:<br><b>${esc(next.name)}</b></span></div>`}</div>`;
+${win.length ? (tell ? `<div class="next">${win.map((id) => face(who(v)(id).color, 56)).join('')}<span><b>${esc(list(win.map((id) => who(v)(id).name)))}</b><br>${win.length > 1 ? 'sind' : 'ist'} im Ziel!</span></div>` : '') : `<div class="next">${face(next.color, 56)}<span>Nächster Spielleiter:<br><b>${esc(next.name)}</b></span></div>`}</div>`;
 }
 function result(v) {
   const { g } = v, open = g.open || [], votes = Object.entries(g.result.votes || {}), right = g.result.right, names = (ids) => esc(list(ids.map((id) => who(v)(id).name))), hits = Object.keys(g.result.hits || {});
@@ -122,11 +122,11 @@ function over(v) {
 function menu(v) {
   const { S, g, all } = v, running = !['lobby', 'over'].includes(g.phase), at = standing(v), qr = qrPath(`${address()}#${S.code}`);
   return `<div class="veil"><section class="sheet" role="dialog" aria-modal="true" aria-label="Menü"><header><h2 class="display">Spiel ${S.code}</h2><button type="button" class="ghost" data-do="menu">Schließen</button></header>
-<div class="sheet-body"><ul>${all.map(([id, p], i) => `<li>${face(p.color, 40)}<b>${esc(p.name)}</b><span class="mute">${[running && id === g.master && 'Spielmacher', running && where(at[id]), state(v, id, '')].filter(Boolean).join(', ')}</span>
+<div class="sheet-body"><ul>${all.map(([id, p], i) => `<li>${face(p.color, 40)}<b>${esc(p.name)}</b><span class="mute">${[running && id === g.master && 'Spielleiter', running && where(at[id]), state(v, id, '')].filter(Boolean).join(', ')}</span>
 <button type="button" class="square" data-do="up:${id}" ${i < 1 ? 'disabled' : ''} aria-label="${esc(p.name)} einen Platz nach vorn">${icon.up}</button>
-${id === g.master || !running ? '' : `<button type="button" class="small" data-do="makeMaster:${id}">Zum Spielmacher</button>`}
+${id === g.master || !running ? '' : `<button type="button" class="small" data-do="makeMaster:${id}">Zum Spielleiter</button>`}
 <button type="button" class="small" data-do="${S.ui.kick === id ? 'kick' : 'askKick'}:${id}">${S.ui.kick === id ? 'Wirklich entfernen?' : 'Entfernen'}</button></li>`).join('') || '<li class="mute">Noch sitzt niemand am Tisch.</li>'}</ul>
 <div class="late"><svg class="qr" role="img" aria-label="QR-Code zum Mitspielen" viewBox="-3 -3 ${qr.size + 6} ${qr.size + 6}" shape-rendering="crispEdges"><path d="${qr.d}"></path></svg><p>Mitspielen</p></div></div>
-${running ? '<p class="mute">Mit einem neuen Spielmacher beginnt die Runde von vorn.</p>' : ''}
+${running ? '<p class="mute">Mit einem neuen Spielleiter beginnt die Runde von vorn.</p>' : ''}
 <footer>${document.fullscreenEnabled ? '<button type="button" class="ghost" data-do="full">Vollbild</button>' : ''}${running ? `<button type="button" class="ghost" data-do="${S.ui.confirm ? 'end' : 'askEnd'}">${S.ui.confirm ? 'Ja, Spiel beenden' : 'Spiel beenden'}</button>` : `<button type="button" class="ghost" data-do="${S.ui.confirm ? 'quit' : 'askEnd'}">${S.ui.confirm ? 'Ja, alles löschen' : 'Spiel löschen'}</button>`}</footer></section></div>`;
 }

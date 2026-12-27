@@ -78,7 +78,7 @@ export function score(order, votes) {
   return pts;
 }
 
-/** Grüne Karte: 2 Felder für alle, die richtig liegen, auch für den Spielmacher. */
+/** Grüne Karte: 2 Felder für alle, die richtig liegen, auch für den Spielleiter. */
 export function scoreTruth(truth, votes) {
   const pts = {};
   for (const [voter, v] of Object.entries(votes || {})) if (v === truth) pts[voter] = { r: true, f: 0, p: 2 };

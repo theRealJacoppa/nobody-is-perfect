@@ -114,7 +114,7 @@ button { transition: transform .12s, background-color .25s, opacity .25s, border
 .eyes { transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; } .nose { animation: grow .7s var(--nose, .25s) cubic-bezier(.3, 1.5, .6, 1) backwards; }
 
 .screen > *:not(.bar) { animation: rise .42s cubic-bezier(.2, .8, .3, 1) backwards; } .screen > :nth-child(2) { animation-delay: .05s; } .screen > :nth-child(3) { animation-delay: .1s; } .screen > :nth-child(4) { animation-delay: .15s; } .screen > :nth-child(5) { animation-delay: .2s; } .screen > :nth-child(n+6) { animation-delay: .25s; }
-.screen > .portrait .face { animation: pop .5s .15s backwards; } .wait .portrait .face, .listen .portrait .face, .lobby .portrait .face, .home .portrait .face { animation: pop .5s .15s backwards, float 4s 1s ease-in-out infinite; } .screen > .sent { animation: pop .45s backwards; }
+.screen > .portrait .face { animation: pop .5s .15s backwards; } .wait .portrait .face, .lobby .portrait .face, .home .portrait .face { animation: pop .5s .15s backwards, float 4s 1s ease-in-out infinite; } .screen > .sent { animation: pop .45s backwards; }
 .screen > .turn { animation: turn .6s; } .turn .was { animation: front .6s step-end; } .turn .fresh { animation: back .6s step-end; } .colors .on { transform: scale(1.08); }
 .boxes.locked .box:not(.on) { opacity: .45; } .stone { animation: drop .35s backwards; }
 .screen .pair:has(.on) button:not(.on) { opacity: .5; } .tally .display { animation: bump .35s; transform-origin: 0 50%; }
@@ -133,7 +133,7 @@ button { transition: transform .12s, background-color .25s, opacity .25s, border
 .noses li { animation: slide .45s backwards; } .noses li:nth-child(n+3) { animation-delay: .15s; } .noses li:nth-child(n+6) { animation-delay: .3s; } .p-over { --nose: .8s; } .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; } .confetti i { position: absolute; top: 0; width: .9rem; height: .9rem; border-radius: 50%; animation: fall 4s linear 2 both; } .p-over { position: relative; }
 .veil { animation: fade .2s; } .sheet { animation: pop .3s; } .live li { animation: pop .45s backwards; }
 
-/* ---------- Eingehende Antworten beim Spielmacher */
+/* ---------- Eingehende Antworten beim Spielleiter */
 .cards button { transition: height .3s, background-color .5s, transform .18s, opacity .25s, border-color .2s; } .slimmer button { height: 3.75rem; padding: 0; justify-content: center; } .slimmer span { display: none; } .slimmer button:not(.on) { transform: scale(.9); } .slimmer ~ .field .sol { height: 5.5rem; }
 .slim { display: flex; align-items: baseline; gap: .75rem; padding: .25rem 0 0; } .slim .display { font-size: 3.25rem; } .slim h1 { font-size: 1.375rem; } .screen h2 { font-size: 1.125rem; font-weight: 700; }
 .live { display: grid; gap: .5rem; } .live li { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-radius: 1rem; background: #fff; color: var(--ink); font-size: 1.1875rem; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; } .live span { flex: 1; min-width: 0; } .live .right { background: var(--lime); } .live em { font-style: normal; font-size: .9375rem; font-weight: 800; }

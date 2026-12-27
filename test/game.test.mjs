@@ -12,7 +12,7 @@ test('Punkte wie im Entwurf: 2 fürs Richtige, 3 pro Reingelegtem', () => {
 });
 test('Beispiel der Anleitung: zwei Reingelegte ergeben 2×3 Felder', () => assert.equal(score(['x', 'b', '*'], { x: 1, y: 1 }).b.p, 6));
 test('Tipp auf die eigene Antwort bringt nichts', () => assert.deepEqual(score(['a', '*'], { a: 0 }), {}));
-test('Grüne Karte: nur Richtige bekommen 2, auch der Spielmacher', () =>
+test('Grüne Karte: nur Richtige bekommen 2, auch der Spielleiter', () =>
   assert.deepEqual(scoreTruth(false, { m: false, a: true, b: false }), { m: { r: true, f: 0, p: 2 }, b: { r: true, f: 0, p: 2 } }));
 test('Anleitung 2020, Seite 3: richtig getippt und zwei reingelegt gibt 2 + 3 + 3', () => assert.equal(score(['c', '*', 'x'], { c: 1, x: 0, y: 0 }).c.p, 8));
 test('Doppellüge: beide Erfinder punkten, keiner für den eigenen Buchstaben', () => {
@@ -42,7 +42,7 @@ test('Spielende: Ziel erreicht oder überschritten, geteilter Sieg, dann kein Sc
 });
 test('Wer später dazukommt, steht ohne Auswahl beim Letzten', () => { assert.deepEqual(places({ a: 7, b: 4 }, ['a', 'b', 'neu']), { a: 7, b: 4, neu: 4 }); assert.deepEqual(places(null, ['a']), { a: 0 }); });
 test('Summen', () => assert.deepEqual(addTotals({ a: { p: 2, f: 0, r: 1 } }, { a: { p: 5, f: 1, r: true }, b: { p: 3, f: 1, r: false } }), { a: { p: 7, f: 1, r: 2 }, b: { p: 3, f: 1, r: 0 } }));
-test('Spielmacher wandert reihum', () => {
+test('Spielleiter wandert reihum', () => {
   const pl = { c: { seat: 3 }, a: { seat: 1 }, b: { seat: 2 } };
   assert.deepEqual(seated(pl).map((x) => x[0]), ['a', 'b', 'c']);
   assert.equal(nextMaster(pl, 'a'), 'b'); assert.equal(nextMaster(pl, 'c'), 'a');
@@ -59,7 +59,7 @@ const room = { rooms: { 1234: { pub: { host: 'tv', created: Date.now(), players:
 const as = (uid) => makeGuard(rules, uid);
 const put = (path, v) => { const t = structuredClone(room), ks = path.split('/'), l = ks.pop(); let o = t; for (const k of ks) o = o[k] ??= {}; if (v === null) delete o[l]; else o[l] = v; return t; };
 const can = (uid, path, v, from = room) => as(uid).canWrite(path, from, put(path, v));
-test('Regeln: Geheimnisse sieht nur der Spielmacher', () => {
+test('Regeln: Geheimnisse sieht nur der Spielleiter', () => {
   assert.ok(as('m').read('rooms/1234/priv/1/secret', room)); assert.ok(as('m').read('rooms/1234/priv/1/answers', room));
   for (const u of ['a', 'tv', 'x', null]) { assert.ok(!as(u).read('rooms/1234/priv/1/secret', room)); assert.ok(!as(u).read('rooms/1234/priv/1/answers', room)); }
   assert.ok(as('a').read('rooms/1234/priv/1/answers/a', room)); assert.ok(!as('x').read('rooms/1234/priv/1/answers/a', room));
@@ -81,6 +81,12 @@ test('Töne: jede Änderung am Tisch meldet genau den passenden Ton', async () =
   assert.deepEqual(tvEvents(undefined, base), []); assert.deepEqual(ev(() => {}), []);
   assert.deepEqual(ev((n) => { n.players.c = {}; }), ['join']); assert.deepEqual(ev((n) => { delete n.players.b; }), ['leave']); assert.deepEqual(ev((n) => { n.game.card = 'blau'; }), ['card']);
   assert.deepEqual(ev((n) => { n.r = { 1: { done: { a: true } } }; }), ['done']); assert.deepEqual(ev((n) => { n.game.phase = 'check'; }), ['mix']);
+  // Alle fertig und Zurücknehmen
+  const vote = { players: { m: {}, a: {}, b: {} }, game: { rid: 1, phase: 'vote', master: 'm' }, r: { 1: { voted: { a: true } } } };
+  assert.deepEqual(ev((n) => { n.r[1].voted.b = true; }, vote), ['all']); assert.deepEqual(ev((n) => { n.r[1].voted = {}; }, vote), ['undo']);
+  assert.deepEqual(ev((n) => { n.r = { 1: { voted: { a: true } } }; }, { ...vote, r: {} }), ['tick']);
+  const write = { ...vote, game: { ...vote.game, phase: 'write' }, r: { 1: { done: { a: true } } } };
+  assert.deepEqual(ev((n) => { n.r[1].done.b = true; }, write), ['all']); assert.deepEqual(ev((n) => { n.r[1].done = null; }, write), ['undo']);
   const read = { ...base, game: { rid: 1, phase: 'read', open: ['x'], cur: 0 } };
   assert.deepEqual(ev((n) => { n.game.open.push('y'); n.game.cur = 1; }, read), ['reveal']);
   assert.deepEqual(ev((n) => { n.game.rid = 2; }), ['round']); assert.deepEqual(ev((n) => { n.away = { a: true }; }), []);

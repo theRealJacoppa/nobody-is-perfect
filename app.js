@@ -71,7 +71,7 @@ function subscribePrivate() {
   if (isMaster()) { listen('answers', 'answers'); listen('votes', 'votes'); listen('secret', 'secret'); }
   else { listen('answer', `answers/${S.uid}`); listen('mine', `mine/${S.uid}`); }
 }
-/** Der Spielmacher muss nicht warten: Sind alle fertig, geht es von selbst weiter. */
+/** Der Spielleiter muss nicht warten: Sind alle fertig, geht es von selbst weiter. */
 function auto() {
   const g = game();
   if (isMaster() && g.phase === 'tf' && allIn('voted', true)) act('lockTruth');
@@ -81,7 +81,7 @@ const allIn = (what, withMaster) => (withMaster ? seated(S.pub?.players) : other
 
 function startRound(master, fresh = {}) {
   const g = game(), pos = fresh.pos || g.pos;
-  // Die Farbe des Feldes, auf dem der Spielmacher steht, bestimmt die Karte.
+  // Die Farbe des Feldes, auf dem der Spielleiter steht, bestimmt die Karte.
   return S.store.update(room('pub/game'), { phase: 'write', rid: (g.rid || 0) + 1, round: g.round || 1, master, card: fieldCard(places(pos, seats())[master]), n: null, open: null, cur: null, result: null, ...fresh });
 }
 function publish(result, all) {
@@ -127,7 +127,7 @@ const actions = {
   },
   showAway() { return S.store.set(room('pub/game/showAway'), !game().showAway); },
   opt(k) { return S.store.set(room('pub/game/opts/' + k), game().opts?.[k] === false); },
-  /** Der erste Spielmacher wird ausgelost: Das Licht läuft im Kreis und wird langsamer. */
+  /** Der erste Spielleiter wird ausgelost: Das Licht läuft im Kreis und wird langsamer. */
   async start() {
     const ids = seats(), first = shuffle(ids)[0], steps = ids.length * Math.ceil(14 / ids.length) + ids.indexOf(first);
     if (ids.length < MIN_PLAYERS) return toast('Ihr müsst mindestens zu dritt sein.');
@@ -140,7 +140,7 @@ const actions = {
     await startRound(now.includes(first) ? first : now[0], { round: 1, tot: null, pos: Object.fromEntries(now.map((id) => [id, 0])) });
   },
 
-  // Spielmacher: normale Runde
+  // Spielleiter: normale Runde
   card(k) { return S.store.set(room('pub/game/card'), k); },
   async mix() {
     const sol = S.ui.sol.trim().slice(0, MAX_TEXT);
@@ -188,7 +188,7 @@ const actions = {
     const order = S.priv.secret.order, votes = stillHere(S.priv.votes); delete votes[S.uid];
     await publish({ right: order.indexOf(SOLUTION), order, votes, hits: S.priv.secret.hits || null }, score(order, votes));
   },
-  // Spielmacher: grüne Karte
+  // Spielleiter: grüne Karte
   openTruth() { return S.store.set(room('pub/game/phase'), 'tf'); },
   lockTruth() { return S.store.set(room('pub/game/phase'), 'det'); },
   truth(v) { S.ui.truth = v === '1'; },
@@ -253,18 +253,18 @@ async function stroll() {
   S.ui.at = { ...at }; S.ui.sign = false; render(); await sleep(1100);
   if (!gone()) await run((id) => end[id] - (bonus[id] || 0));
   if (!gone() && Object.keys(bonus).length) { S.ui.sign = true; sound.play('sign'); render(); await sleep(1500); if (!gone()) await run((id) => end[id]); }
-  S.ui.at = null; S.ui.sign = false; if (!gone() && g.result?.win) sound.play('go'); render();
+  S.ui.at = null; S.ui.sign = false; if (!gone() && Object.keys(g.result?.pts || {}).length) sound.play(g.result.win ? 'win' : 'land'); render();
 }
 /** Gesichter im Kreis umsetzen: Die anderen rücken schon beim Ziehen auf. */
 const ringSpot = (e) => { const r = document.querySelector('.ring')?.getBoundingClientRect(); return r && { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }; };
 document.addEventListener('pointerdown', (e) => {
   const id = e.target.closest?.('[data-drag]')?.dataset.drag; if (!id || S.role !== 'tv' || S.ui.draw || e.button) return;
-  e.preventDefault(); S.ui.drag = { id, order: seats(), ...ringSpot(e) }; render();
+  e.preventDefault(); S.ui.drag = { id, order: seats(), ...ringSpot(e) }; sound.play('lift'); render();
 });
 document.addEventListener('pointermove', (e) => {
   const d = S.ui.drag, p = d && ringSpot(e); if (!p) return;
   const n = d.order.length, slot = Math.round(((Math.atan2(p.y - 50, p.x - 50) * 180) / Math.PI + 450) / (360 / n)) % n, rest = seats().filter((x) => x !== d.id);
-  rest.splice(slot, 0, d.id); S.ui.drag = { ...d, ...p, order: rest }; render();
+  rest.splice(slot, 0, d.id); if (String(rest) !== String(d.order)) sound.play('tick'); S.ui.drag = { ...d, ...p, order: rest }; render();
 });
 const drop = (e) => {
   const d = S.ui.drag; if (!d) return; S.ui.drag = null;
@@ -302,12 +302,14 @@ function fit() {
   fitLines();
   for (let f = 0.96; f > 0.6 && main.offsetHeight > innerHeight + 1; f -= 0.04) { root.style.setProperty('--fit', f); fitLines(); }
 }
+/** Knöpfe auf dem großen Bildschirm. Was das Spiel selbst verändert, meldet schon tvEvents. */
+const tapSound = (name, arg, on) => ({ create: ['hello'], resume: ['hello'], quit: ['bye'], menu: ['panel', S.ui.menu], board: ['panel', S.ui.board], opt: ['toggle', on], showAway: ['toggle', on], shift: ['step', arg[1] > 0 ? 6 : 1], enterAt: ['land'], up: ['again'], askKick: ['tap'], askEnd: ['tap'], full: ['tap'] })[name];
 addEventListener('resize', fit); document.fonts?.ready.then(fit);
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
-  const [name, ...arg] = b.dataset.do.split(':');
+  const [name, ...arg] = b.dataset.do.split(':'), big = S.role === 'tv' || name === 'create' || name === 'resume', on = b.getAttribute('aria-checked') !== 'true';
   act(name, arg.join(':')); keepAwake();
-  if (S.role === 'tv' || name === 'create' || name === 'resume') sound.unlock(render);
+  if (big) { sound.unlock(render); const t = tapSound(name, arg, on); if (t) sound.soon(...t); }
 });
 document.addEventListener('input', (e) => { const f = e.target.dataset.field; if (!f) return; if (f === 'code') e.target.value = e.target.value.replace(/\D/g, ''); S.ui[f] = e.target.value; render(); });
 document.addEventListener('keydown', (e) => {

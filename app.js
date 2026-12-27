@@ -1,0 +1,257 @@
+// Ablauf: Zustand empfangen, Aktionen ausführen, Bildschirm zeichnen.
+import { openStore } from './store.js';
+import { MAX_PLAYERS, MIN_PLAYERS, SOLUTION, MAX_TEXT, seated, nextMaster, shuffle, newCode, score, scoreTruth, addTotals } from './game.js';
+import { morph } from './ui.js';
+import { tvScreen } from './tv.js';
+import { phoneScreen, homeScreen } from './phone.js';
+
+const S = { store: null, role: 'home', code: null, pub: undefined, priv: {}, ui: {}, online: true, uid: null };
+const DAY = 864e5;
+let subs = [], privSubs = [], privKey = '', leave = null, hiddenAt = 0, lastReveal = 0;
+const room = (p = '') => `rooms/${S.code}${p && '/' + p}`;
+const game = () => S.pub?.game || {};
+const me = () => S.pub?.players?.[S.uid];
+const isMaster = () => !!S.uid && game().master === S.uid;
+const roundInfo = () => S.pub?.r?.[game().rid] || {};
+const others = () => seated(S.pub?.players).filter(([id]) => id !== game().master);
+const query = new URLSearchParams(location.search), mark = `nip-${query.get('als') || query.get('geraet') || ''}-`;
+const saved = { get: (k) => { try { return localStorage.getItem(mark + k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(mark + k) : localStorage.setItem(mark + k, v); } catch { /* privater Modus */ } } };
+
+function toast(text) {
+  const t = document.getElementById('toast'); t.textContent = text; t.className = 'show';
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.className = ''; }, 4000);
+}
+
+// ---------- Verbindung zum Raum
+function enter(role, code) {
+  subs.forEach((f) => f()); privSubs.forEach((f) => f()); leave?.(); leave = null;
+  subs = []; privSubs = []; privKey = '';
+  Object.assign(S, { role, code, pub: undefined, priv: {}, ui: { name: saved.get('name') || '', color: Number(saved.get('color') ?? -1), code: code || '' } });
+  if (code) subs.push(S.store.on(room('pub'), (v) => { S.pub = v?.host ? v : null; onPub(); }));
+  render();
+}
+function onPub() {
+  if (S.role === 'tv' && !S.pub) { saved.set('tv', null); go(''); return; }
+  if (S.role === 'phone' && me() && !leave) leave = S.store.presence(room('pub/on/' + S.uid));
+  if (S.role === 'phone' && !me() && leave) { leave(); leave = null; }
+  if (S.role === 'phone' && me() && !document.hidden && S.pub.away?.[S.uid]) S.store.remove(room('pub/away/' + S.uid)).catch(() => {});
+  if (S.role === 'phone') { pickFreeColor(); subscribePrivate(); auto(); }
+  render();
+}
+function pickFreeColor() {
+  const all = Object.entries(S.pub?.players || {}), mine = me();
+  if (mine) {
+    // Haben zwei im selben Moment dieselbe Farbe gewählt, weicht der Spätere aus.
+    const clash = all.some(([id, p]) => id !== S.uid && p.color === mine.color && (p.seat < mine.seat || (p.seat === mine.seat && id < S.uid)));
+    const free = [...Array(10).keys()].find((c) => !all.some(([, p]) => p.color === c));
+    if (clash && free !== undefined) S.store.set(room(`pub/players/${S.uid}/color`), free).catch(() => {});
+  } else if (S.ui.color < 0 || all.some(([, p]) => p.color === S.ui.color)) {
+    S.ui.color = [...Array(10).keys()].find((c) => !all.some(([, p]) => p.color === c)) ?? 0;
+  }
+}
+function subscribePrivate() {
+  const g = game(), key = me() && g.rid ? `${g.rid}/${isMaster()}` : '';
+  if (key === privKey) return;
+  privKey = key; privSubs.forEach((f) => f()); privSubs = []; S.priv = {};
+  Object.assign(S.ui, { draft: '', sol: '', edit: false, pick: null, truth: null, confirm: false });
+  if (!key) return;
+  const listen = (name, path) => privSubs.push(S.store.on(room(`priv/${g.rid}/${path}`), (v) => { S.priv[name] = v; auto(); render(); }));
+  listen('vote', `votes/${S.uid}`);
+  if (isMaster()) { listen('answers', 'answers'); listen('votes', 'votes'); listen('secret', 'secret'); }
+  else { listen('answer', `answers/${S.uid}`); listen('mine', `mine/${S.uid}`); }
+}
+/** Der Spielmacher muss nicht warten: Sind alle fertig, geht es von selbst weiter. */
+function auto() {
+  const g = game();
+  if (isMaster() && g.phase === 'tf' && allIn('voted', true)) act('lockTruth');
+  if (isMaster() && g.phase === 'write' && g.card !== 'gruen' && !S.ui.edit && S.priv.secret?.sol && !S.priv.secret.order && others().length && allIn('done') && others().every(([id]) => S.priv.answers?.[id]?.t)) act('collect');
+}
+const allIn = (what, withMaster) => (withMaster ? seated(S.pub?.players) : others()).every(([id]) => roundInfo()[what]?.[id]);
+
+function startRound(master, fresh = {}) {
+  const g = game();
+  return S.store.update(room('pub/game'), { phase: 'write', rid: (g.rid || 0) + 1, round: g.round || 1, master, card: null, n: null, open: null, cur: null, result: null, ...fresh });
+}
+function publish(result, all) {
+  const pts = Object.fromEntries(Object.entries(all).filter(([id]) => S.pub.players[id]));
+  return S.store.update(room('pub/game'), { phase: 'result', result: { ...result, pts }, tot: addTotals(game().tot, pts) });
+}
+const stillHere = (votes) => Object.fromEntries(Object.entries(votes || {}).filter(([id]) => S.pub.players[id]));
+
+// ---------- Aktionen
+const actions = {
+  async create() {
+    const last = saved.get('tv');
+    if (last) await S.store.remove(`rooms/${last}`).catch(() => {});
+    for (let i = 0; i < 20; i++) {
+      const code = newCode(), old = await S.store.get(`rooms/${code}/pub`);
+      if (old && Date.now() - old.created < DAY) continue;
+      if (old) await S.store.remove(`rooms/${code}`);
+      await S.store.set(`rooms/${code}/pub`, { host: S.uid, created: Date.now(), game: { phase: 'lobby', rid: 0, round: 0, showAway: true } });
+      saved.set('tv', code); go('tv' + code); return;
+    }
+    toast('Gerade ist kein Spielcode frei. Versuch es gleich noch einmal.');
+  },
+  find() { /^\d{4}$/.test(S.ui.code) ? go(S.ui.code) : toast('Der Spielcode hat vier Ziffern.'); },
+  home() { go(''); },
+  resume() { go('tv' + saved.get('tv')); },
+  async join() {
+    const name = S.ui.name.trim().slice(0, 12), players = S.pub?.players || {};
+    if (!name) return toast('Wie heißt du? Tipp deinen Namen ein.');
+    if (Object.values(players).some((p) => p.name.toLowerCase() === name.toLowerCase())) return toast(`${name} sitzt schon am Tisch. Nimm einen anderen Namen oder entferne den alten Platz im Menü am großen Bildschirm.`);
+    if (Object.keys(players).length >= MAX_PLAYERS) return toast('Der Tisch ist mit zehn Spielern voll.');
+    saved.set('name', name); saved.set('color', S.ui.color);
+    await S.store.set(room('pub/players/' + S.uid), { name, color: S.ui.color, seat: Date.now() });
+    await S.store.claim(room('pub/game/master'), S.uid);
+  },
+  color(c) { S.ui.color = Number(c); },
+  beFirst() { return S.store.set(room('pub/game/master'), S.uid); },
+  async up(id) {
+    const ids = seated(S.pub.players), start = Math.max(0, ids.findIndex(([x]) => x === S.uid)), round = [...ids.slice(start), ...ids.slice(0, start)], i = round.findIndex(([x]) => x === id);
+    if (i < 2) return;
+    // Zwei Nachbarn tauschen: die Plätze werden danach fortlaufend neu vergeben.
+    [round[i - 1], round[i]] = [round[i], round[i - 1]];
+    await S.store.update(room('pub/players'), Object.fromEntries(round.map(([x], k) => [`${x}/seat`, k + 1])));
+  },
+  showAway() { return S.store.set(room('pub/game/showAway'), !game().showAway); },
+  start() { if (seated(S.pub.players).length < MIN_PLAYERS) return toast('Ihr müsst mindestens zu dritt sein.'); return startRound(S.uid, { round: 1, tot: null }); },
+
+  // Spielmacher: normale Runde
+  card(k) { return S.store.set(room('pub/game/card'), k); },
+  async mix() {
+    const sol = S.ui.sol.trim().slice(0, MAX_TEXT);
+    if (!sol) return toast('Tipp zuerst die richtige Antwort ein.');
+    S.ui.edit = false; await S.store.update(room(`priv/${game().rid}/secret`), { sol });
+  },
+  editSol() { S.ui.sol = S.priv.secret.sol; S.ui.edit = true; },
+  async collect() {
+    const authors = others().map(([id]) => id).filter((id) => roundInfo().done?.[id] && S.priv.answers?.[id]?.t);
+    if (!authors.length) return toast('Es ist noch keine Antwort da.');
+    const order = shuffle([...authors, SOLUTION]); S.priv.secret = { ...S.priv.secret, order };
+    await S.store.update(room(), { [`priv/${game().rid}/secret/order`]: order, 'pub/game/phase': 'check' });
+  },
+  async sendBack(id) {
+    const back = !S.priv.answers[id].back;
+    await S.store.update(room(), { [`priv/${game().rid}/answers/${id}/back`]: back || null, [`pub/r/${game().rid}/done/${id}`]: back ? null : true });
+  },
+  async read() {
+    const order = S.priv.secret.order, mine = {};
+    if (order.some((id) => S.priv.answers?.[id]?.back)) return toast('Eine zurückgegebene Antwort fehlt noch.');
+    order.forEach((id, i) => { if (id !== SOLUTION) mine[id] = i; });
+    await S.store.update(room(), { [`priv/${game().rid}/mine`]: mine, 'pub/game/n': order.length, 'pub/game/open': null, 'pub/game/cur': null, 'pub/game/phase': 'read' });
+  },
+  async reveal() {
+    if (Date.now() - lastReveal < 600) return; // ein Doppeltipp soll keine Antwort überspringen
+    lastReveal = Date.now();
+    const i = (game().open || []).length, id = S.priv.secret.order[i]; if (id === undefined) return;
+    await S.store.update(room('pub/game'), { [`open/${i}`]: id === SOLUTION ? S.priv.secret.sol : S.priv.answers[id].t, cur: i });
+  },
+  show(i) { return S.store.set(room('pub/game/cur'), Number(i)); },
+  openVote() { return S.store.update(room('pub/game'), { phase: 'vote', cur: null }); },
+  async resolve() {
+    const order = S.priv.secret.order, votes = stillHere(S.priv.votes); delete votes[S.uid];
+    await publish({ right: order.indexOf(SOLUTION), order, votes }, score(order, votes));
+  },
+  // Spielmacher: grüne Karte
+  openTruth() { return S.store.set(room('pub/game/phase'), 'tf'); },
+  lockTruth() { return S.store.set(room('pub/game/phase'), 'det'); },
+  truth(v) { S.ui.truth = v === '1'; },
+  async resolveTruth() {
+    if (S.ui.truth == null) return toast('Was steht im Detektor: Wahrheit oder Lüge?');
+    const votes = stillHere(S.priv.votes); await publish({ truth: S.ui.truth, votes }, scoreTruth(S.ui.truth, votes));
+  },
+  next() { return startRound(nextMaster(S.pub.players, S.uid), { round: game().round + 1 }); },
+  askEnd() { S.ui.confirm = !S.ui.confirm; },
+  end() { S.ui.menu = false; return S.store.update(room('pub/game'), { phase: 'over' }); },
+
+  // Spieler
+  async send() {
+    const t = S.ui.draft.trim().replace(/\s+/g, ' ').slice(0, MAX_TEXT), rid = game().rid;
+    if (!t) return toast('Schreib erst eine Antwort.');
+    S.ui.edit = false; await S.store.set(room(`priv/${rid}/answers/${S.uid}`), { t }); await S.store.set(room(`pub/r/${rid}/done/${S.uid}`), true); S.ui.draft = '';
+  },
+  async edit() { S.ui.draft = S.priv.answer.t; S.ui.edit = true; await S.store.remove(room(`pub/r/${game().rid}/done/${S.uid}`)); },
+  pick(i) { S.ui.pick = Number(i); },
+  async vote() {
+    if (S.ui.pick == null) return toast('Such dir zuerst einen Buchstaben aus.');
+    await S.store.set(room(`priv/${game().rid}/votes/${S.uid}`), S.ui.pick); await S.store.set(room(`pub/r/${game().rid}/voted/${S.uid}`), true);
+  },
+  async unvote() { S.ui.pick = S.priv.vote; await S.store.remove(room(`pub/r/${game().rid}/voted/${S.uid}`)); await S.store.remove(room(`priv/${game().rid}/votes/${S.uid}`)); },
+  async tf(v) {
+    if (game().phase !== 'tf') return;
+    await S.store.set(room(`priv/${game().rid}/votes/${S.uid}`), v === '1'); await S.store.set(room(`pub/r/${game().rid}/voted/${S.uid}`), true);
+  },
+
+  // Großer Bildschirm
+  menu() { S.ui.menu = !S.ui.menu; S.ui.confirm = false; S.ui.kick = null; },
+  askKick(id) { S.ui.kick = id; },
+  async makeMaster(id) { S.ui.menu = false; await (game().phase === 'lobby' ? S.store.set(room('pub/game/master'), id) : startRound(id)); },
+  async kick(id) {
+    const players = { ...S.pub.players }, wasMaster = game().master === id, next = nextMaster(players, id); delete players[id];
+    if (wasMaster) { if (game().phase === 'lobby' || next === id) await S.store.set(room('pub/game/master'), next === id ? null : next); else if (game().phase !== 'over') await startRound(next); }
+    await S.store.update(room('pub'), { [`players/${id}`]: null, [`on/${id}`]: null });
+  },
+  again() { return S.store.update(room('pub/game'), { phase: 'lobby', tot: null, round: 0, card: null, n: null, open: null, cur: null, result: null }); },
+  async quit() { await S.store.remove(room()); saved.set('tv', null); go(''); },
+  full() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); },
+};
+async function act(name, arg) {
+  try { await actions[name]?.(arg); } catch (e) { console.error(name, e); toast(/permission/i.test(`${e.code} ${e.message}`) ? 'Die Datenbank hat das abgelehnt. Sind die Regeln in Firebase eingetragen?' : 'Das hat nicht geklappt. Prüf die Internetverbindung und versuch es noch einmal.'); }
+  render();
+}
+
+// ---------- Anzeige
+function render() {
+  const view = { S, g: game(), me: me(), master: isMaster(), info: roundInfo(), others: others(), all: seated(S.pub?.players), lastTv: S.role === 'home' && saved.get('tv') };
+  const root = document.documentElement, tv = S.role === 'tv';
+  root.className = tv ? 'tv' : 'phone'; root.dataset.card = (S.role !== 'home' && S.pub && game().phase !== 'lobby' && game().phase !== 'over' && game().card) || 'violett';
+  morph(document.getElementById('app'), (S.online ? '' : '<div class="offline" role="alert">Keine Verbindung. Ich versuche es weiter …</div>') + (S.role === 'home' ? homeScreen(view) : tv ? tvScreen(view) : phoneScreen(view)));
+  fit();
+}
+/** Großer Bildschirm: Passt der Inhalt nicht, wird alles gleichmäßig kleiner statt abgeschnitten. */
+function fit() {
+  const root = document.documentElement; root.style.removeProperty('--fit');
+  if (S.role !== 'tv') return;
+  for (let f = 0.96; f > 0.6 && root.scrollHeight > innerHeight + 1; f -= 0.04) root.style.setProperty('--fit', f);
+}
+addEventListener('resize', fit); document.fonts?.ready.then(fit);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
+  const [name, ...arg] = b.dataset.do.split(':'); act(name, arg.join(':')); keepAwake();
+});
+document.addEventListener('input', (e) => { const f = e.target.dataset.field; if (!f) return; if (f === 'code') e.target.value = e.target.value.replace(/\D/g, ''); S.ui[f] = e.target.value; render(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.dataset?.enter) return;
+  e.preventDefault(); e.target.blur(); act(e.target.dataset.enter);
+});
+
+// ---------- Bildschirm wach halten, Verlassen der App bemerken
+let lock = null;
+async function keepAwake() { if (S.role === 'home' || document.hidden || (lock && !lock.released)) return; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* nicht unterstützt */ } }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) keepAwake();
+  if (S.role !== 'phone' || !me()) return;
+  const watched = ['write', 'check', 'vote', 'tf'].includes(game().phase) && !isMaster();
+  if (document.hidden) { hiddenAt = watched ? Date.now() : 0; if (watched) S.store.set(room('pub/away/' + S.uid), true).catch(() => {}); return; }
+  S.store.remove(room('pub/away/' + S.uid)).catch(() => {});
+  if (hiddenAt && Date.now() - hiddenAt > 1500) S.store.set(room(`pub/r/${game().rid}/gone/${S.uid}`), true).catch(() => {});
+});
+
+// ---------- Start
+function go(hash) { if (location.hash.slice(1) !== hash) { history.replaceState(null, '', location.pathname + location.search + (hash ? '#' + hash : '')); } route(); }
+function route() {
+  const m = location.hash.match(/^#(tv)?(\d{4})$/);
+  enter(m ? (m[1] ? 'tv' : 'phone') : 'home', m ? m[2] : null); keepAwake();
+}
+addEventListener('hashchange', route);
+try {
+  S.store = await openStore(); S.uid = S.store.uid;
+  S.store.connected((on) => { clearTimeout(render.t); if (on) { S.online = true; render(); } else render.t = setTimeout(() => { S.online = false; render(); }, 3000); });
+  route();
+} catch (e) {
+  console.error(e);
+  const why = /databaseURL/.test(e.message) ? 'In config.js fehlt die Zeile databaseURL.'
+    : /operation|configuration-not-found/.test(e.code) ? 'In Firebase ist die anonyme Anmeldung noch nicht eingeschaltet.'
+    : /api-key/.test(e.code) ? 'Der apiKey in config.js stimmt nicht.' : 'Prüf dein Internet und lade die Seite neu.';
+  document.getElementById('app').innerHTML = '<main class="screen"><h1 class="display">Keine Verbindung</h1><p>Das Spiel konnte sich nicht anmelden. ' + why + '</p></main>';
+}

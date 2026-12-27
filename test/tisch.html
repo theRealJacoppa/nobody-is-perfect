@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Probetisch</title><meta name="viewport" content="width=device-width">
+<style>
+body { margin: 0; padding: 16px; background: #15101f; color: #fff; font: 600 15px system-ui; } p { margin: 0 0 12px; }
+#gross { position: relative; margin: 0 auto 16px; overflow: hidden; } #gross iframe { width: 1180px; height: 820px; transform-origin: 0 0; }
+#phones { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; } #phones iframe { width: 390px; height: 700px; border-radius: 28px; } iframe { border: 0; background: #3A1480; }
+</style></head><body>
+<p>Probetisch. Oben „Neues Spiel aufbauen“ drücken, dann den Code unten in die Handys tippen. Andere Anzahl Handys: <code>?n=5</code>, über Firebase statt Demo: <code>?echt</code></p>
+<div id="gross"></div><div id="phones"></div>
+<script>
+const q = new URLSearchParams(location.search), n = Number(q.get('n') || 4), rules = q.has('regeln') ? '&regeln' : '';
+const add = (box, als) => { const f = document.createElement('iframe'); f.id = als; f.src = `../index.html?${q.has('echt') ? 'geraet' : 'als'}=${als}${rules}`; document.getElementById(box).append(f); return f; };
+const tv = add('gross', 'tv'); for (let i = 1; i <= n; i++) add('phones', 'handy' + i);
+const fit = () => { const s = Math.min(1, (innerWidth - 32) / 1180); tv.style.transform = `scale(${s})`; document.getElementById('gross').style.cssText = `width:${1180 * s}px;height:${820 * s}px`; }; fit(); addEventListener('resize', fit);
+</script></body></html>

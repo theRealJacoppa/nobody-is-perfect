@@ -34,7 +34,7 @@ export async function readAll() {
 }
 /** tips: Name → Name des Autors oder '*' für die richtige Antwort */
 export async function voteAll(tips) {
-  const m = game().master; await press(m, 'openVote'); await until('Tippen', () => game().phase === 'vote');
+  const m = game().master; await sleep(620); await press(m, 'openVote'); await until('Tippen', () => game().phase === 'vote');
   const order = Object.values(room().priv[game().rid].secret.order), at = (n) => order.indexOf(n === '*' ? '*' : idOf(n));
   for (const [who, whose] of Object.entries(tips)) { await press(idOf(who), 'pick:' + at(whose)); await press(idOf(who), 'vote'); }
 }
@@ -80,7 +80,7 @@ export async function textRound({ look = async () => {}, card, solution = 'Weibl
   if (edit) await edit(m);
   await press(m, 'read'); await until('lesen', () => g().phase === 'read');
   const n = g().n; for (let i = 0; i < n; i++) { await sleep(620); await press(m, 'reveal'); if (i === Math.min(3, n - 1)) await look(card + ' vorlesen'); }
-  await press(m, 'openVote'); await until('tippen', () => g().phase === 'vote');
+  await sleep(620); await press(m, 'openVote'); await until('tippen', () => g().phase === 'vote');
   const order = Object.values(room().priv[g().rid].secret.order), pts = {}, add = (id, k) => { pts[id] = (pts[id] || 0) + k; };
   for (const [i, id] of pl.entries()) {
     const own = order.findIndex((x) => x.split('+').includes(id)); let k = choose ? choose(order, id, i) : (i * 3 + 1) % n; if (k === own) k = (k + 1) % n;

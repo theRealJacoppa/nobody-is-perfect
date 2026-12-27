@@ -42,20 +42,10 @@ export function fan(card, mood = '') {
   return `<svg class="fan ${mood}" data-k="${card || ''}${mood}" aria-hidden="true" viewBox="0 0 440 420">${one(order[0], -13, 84, 46)}${one(order[1], 13, 96, 46)}${one(card || 'rosa', -1, 90, 24, true)}</svg>`;
 }
 
-/** Tipprad mit n Feldern. pick: gewähltes Feld, own: eigenes, gesperrtes Feld. */
-export function wheel(open, pick, own, locked, color) {
-  const n = open.length, step = 360 / n, C = 171, R = 165, rad = (d) => ((d - 90) * Math.PI) / 180;
-  const xy = (r, d) => [C + r * Math.cos(rad(d)), C + r * Math.sin(rad(d))], pc = (v) => `${((v / 342) * 100).toFixed(2)}%`;
-  let paths = '', buttons = '';
-  open.forEach((t, i) => {
-    const mid = i * step, [x0, y0] = xy(R, mid - step / 2), [x1, y1] = xy(R, mid + step / 2), [lx, ly] = xy(130, mid);
-    const fill = i === own ? 'var(--deep)' : i === pick ? LIME : tileColor(i === n - 1 && n % 2 ? 1 : i);
-    paths += `<path d="M${C} ${C}L${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 ${step > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}Z" class="${i === pick ? 'on' : ''}" ${i === own || locked ? '' : `data-do="pick:${i}"`} style="fill:${fill}"></path>`;
-    const label = i === own ? `${LETTERS[i]}, deine eigene Antwort` : `${LETTERS[i]}: ${t}`;
-    buttons += `<button type="button" class="wedge${i === own ? ' own' : i === pick ? ' on' : ''}" data-do="pick:${i}" ${i === own || locked ? 'disabled' : ''} aria-pressed="${i === pick}" aria-label="${esc(label)}" style="left:${pc(lx)};top:${pc(ly)}">${LETTERS[i]}</button>`;
-  });
-  const stone = pick == null ? '' : (([x, y]) => `<div class="stone" style="left:${pc(x)};top:${pc(y)}">${face(color, 40)}</div>`)(xy(76, pick * step));
-  return `<div class="wheel${locked ? ' locked' : ''}"><svg aria-hidden="true" viewBox="0 0 342 342"><g class="wedges">${paths}</g><circle cx="171" cy="171" r="36" class="hub"></circle><path d="M171 171c4-7 14-3 13 6c-1 11-17 14-25 4c-9-12 0-29 16-28c17 1 26 19 19 33" fill="none" stroke="${LIME}" stroke-width="5" stroke-linecap="round"></path></svg>${buttons}${stone}</div>`;
+/** Tippfelder in zwei Spalten, angeordnet wie auf dem großen Bildschirm. pick: gewähltes Feld, own: eigenes, gesperrtes Feld. */
+export function boxes(open, pick, own, locked, color) {
+  const box = (t, i) => `<button type="button" class="box${i === own ? ' own' : i === pick ? ' on' : ''}" data-do="pick:${i}" ${i === own || locked ? 'disabled' : ''} aria-pressed="${i === pick}" aria-label="${esc(i === own ? `${LETTERS[i]}, deine eigene Antwort` : `${LETTERS[i]}: ${t}`)}" style="--c:${tileColor(i)}">${LETTERS[i]}${i === pick ? `<span class="stone">${face(color, 30)}</span>` : ''}</button>`;
+  return `<div class="boxes${locked ? ' locked' : ''}" style="--rows:${Math.ceil(open.length / 2)}">${open.map(box).join('')}</div>`;
 }
 
 export const truthIcon = (yes) => `<svg class="truth" aria-hidden="true" viewBox="0 0 48 48"><circle cx="24" cy="24" r="19" fill="${yes ? '#FFD23F' : 'none'}" stroke="#fff" stroke-width="4" ${yes ? '' : 'stroke-dasharray="6 5"'}></circle></svg>`;

@@ -83,7 +83,6 @@ test('Töne: jede Änderung am Tisch meldet genau den passenden Ton', async () =
   assert.deepEqual(ev((n) => { n.r = { 1: { done: { a: true } } }; }), ['done']); assert.deepEqual(ev((n) => { n.game.phase = 'check'; }), ['mix']);
   const read = { ...base, game: { rid: 1, phase: 'read', open: ['x'], cur: 0 } };
   assert.deepEqual(ev((n) => { n.game.open.push('y'); n.game.cur = 1; }, read), ['reveal']);
-  assert.deepEqual(ev((n) => { n.game.cur = 0; }, { ...read, game: { ...read.game, open: ['x', 'y'], cur: 1 } }), ['again']);
   assert.deepEqual(ev((n) => { n.game.rid = 2; }), ['round']); assert.deepEqual(ev((n) => { n.away = { a: true }; }), []);
   for (const phase of ['lobby', 'check', 'read', 'vote', 'tf', 'det', 'result', 'move', 'over']) assert.ok(ev((n) => { n.game.phase = phase; }).every((x) => SOUNDS[x]), phase);
 });

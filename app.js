@@ -183,8 +183,7 @@ const actions = {
     const i = (game().open || []).length, id = S.priv.secret.order[i]; if (id === undefined) return;
     await S.store.update(room('pub/game'), { [`open/${i}`]: id === SOLUTION ? S.priv.secret.sol : S.priv.answers[authors(id)[0]].t, cur: i });
   },
-  show(i) { return S.store.set(room('pub/game/cur'), Number(i)); },
-  openVote() { return S.store.update(room('pub/game'), { phase: 'vote', cur: null }); },
+  openVote() { if (Date.now() - lastReveal < 600) return; return S.store.update(room('pub/game'), { phase: 'vote', cur: null }); },
   async resolve() {
     const order = S.priv.secret.order, votes = stillHere(S.priv.votes); delete votes[S.uid];
     await publish({ right: order.indexOf(SOLUTION), order, votes, hits: S.priv.secret.hits || null }, score(order, votes));

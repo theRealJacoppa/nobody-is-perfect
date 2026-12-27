@@ -43,6 +43,8 @@ Wer mitten im Spiel dazukommt, startet beim Letzten oder am Start. Das wählt ih
 
 Bei der blauen und rosa Karte liest der Spielmacher die Antworten auf seinem Handy mit, sobald sie abgeschickt sind, ohne Namen.
 
+Beim Aufdecken zeigen die Handys der anderen nur das eigene Gesicht. Die Antworten stehen dann allein auf dem großen Bildschirm, damit alle in die Runde schauen.
+
 **Töne** kommen nur vom großen Bildschirm. Der Lautsprecher neben dem Menü schaltet sie aus und ein. Browser erlauben Töne erst nach einer Berührung: Nach dem Neuladen der Seite einmal auf das iPad tippen. Bleibt es still, ist das iPad vielleicht stummgeschaltet.
 
 ## Ausprobieren ohne Firebase

@@ -74,7 +74,6 @@ export function tvEvents(a, b) {
   if (g.phase !== o.phase) return [...list, [{ write: 'round', lobby: 'round', check: 'mix', read: 'go', vote: 'go', tf: 'go', det: 'hush', result: 'result', move: 'go', over: 'over' }[g.phase], g.result]];
   if (g.card && g.card !== o.card) list.push(['card']);
   if (n(g.open) > n(o.open)) list.push(['reveal', n(g.open) - 1]);
-  else if (g.cur != null && g.cur !== o.cur) list.push(['again']);
   const ra = a.r?.[g.rid] || {}, rb = b.r?.[g.rid] || {};
   if (n(rb.done) > n(ra.done)) list.push(['done']);
   if (n(rb.voted) > n(ra.voted)) list.push(['tick']);

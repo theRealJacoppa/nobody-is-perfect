@@ -1,6 +1,6 @@
 // Handy: Startseite, Spieler und Spielmacher.
 import { LETTERS, SOLUTION, MAX_TEXT, authors, nextMaster } from './game.js';
-import { CARDS, COLORS, COLOR_NAMES, esc, face, icon, list, plural, tally, tileColor, truthIcon, wheel, zahl, Zahl } from './ui.js';
+import { boxes, CARDS, COLORS, COLOR_NAMES, esc, face, icon, list, plural, tally, tileColor, truthIcon, zahl, Zahl } from './ui.js';
 
 const P = (v, id) => v.S.pub.players?.[id] || { name: 'jemand', color: 9 };
 const master = (v) => esc(P(v, v.g.master).name);
@@ -58,16 +58,12 @@ function collected(v) {
   const mine = info.done?.[S.uid];
   return scr('wait', `${bar(v)}<h1 class="display h-m">Alles eingesammelt</h1><p class="big">${mine ? `${master(v)} mischt.` : 'Diesmal ohne deine Antwort. Mittippen kannst du trotzdem.'}</p><div class="portrait">${face(v.me.color, 210)}</div>`, 'gesammelt');
 }
-function listen(v) {
-  const { S, g } = v, i = g.cur, own = S.priv.mine;
-  if (i == null) return scr('wait', `${bar(v)}<h1 class="display h-m">${master(v)} liest vor</h1><p class="big">Gleich kommt Antwort A.</p><div class="portrait">${face(v.me.color, 210)}</div>`, 'lesen');
-  return scr('listen', `${bar(v)}<h1 class="display h-m">${master(v)} liest vor</h1><div class="now" data-k="${i}"><span class="display">${LETTERS[i]}</span><b>${esc(g.open[i])}</b></div>
-${own != null && own < g.open.length ? `<p class="mute center">Deine eigene Antwort ist ${LETTERS[own]}.</p>` : ''}`);
-}
+// Beim Aufdecken schauen alle auf den großen Bildschirm: Das Handy zeigt nur das eigene Gesicht.
+const listen = (v) => scr('listen', `<div class="portrait" role="img" aria-label="Schau auf den großen Bildschirm">${face(v.me.color, 260)}</div>`);
 function vote(v) {
   const { S, g, info, others } = v, locked = !!info.voted?.[S.uid], own = S.priv.mine ?? null, pick = locked ? S.priv.vote : S.ui.pick, miss = others.filter(([id]) => !info.voted?.[id]).length;
-  return scr('vote', `${bar(v)}<h1 class="display h-s">Welche Antwort stimmt?</h1>${wheel(g.open, pick, own, locked, v.me.color)}
-<div class="card">${pick == null ? '<b>Tipp auf einen Buchstaben im Rad.</b>' : `<span class="tile">${LETTERS[pick]}</span><b class="${g.open[pick].length > 45 ? 'long' : ''}">${esc(g.open[pick])}</b>`}</div>
+  return scr('vote', `${bar(v)}<h1 class="display h-s">Was stimmt?</h1>${boxes(g.open, pick, own, locked, v.me.color)}
+<div class="card">${pick == null ? '<b>Tipp auf einen Buchstaben.</b>' : `<span class="tile">${LETTERS[pick]}</span><b class="${g.open[pick].length > 80 ? 'long full' : g.open[pick].length > 45 ? 'long' : ''}">${esc(g.open[pick])}</b>`}</div>
 <button type="button" class="${locked ? 'ghost' : 'cta'}" data-do="${locked ? 'unvote' : 'vote'}" ${pick == null ? 'disabled' : ''}>${locked ? 'Doch noch ändern' : pick == null ? 'Tippen' : `Auf ${LETTERS[pick]} tippen`}</button>
 <p class="mute center">${locked ? `Dein Stein liegt. ${miss ? `Es ${miss === 1 ? 'fehlt' : 'fehlen'} noch ${miss === 1 ? 'ein Tipp' : zahl(miss) + ' Tipps'}.` : 'Alle haben getippt.'}` : own != null ? `${LETTERS[own]} ist deine eigene Antwort.` : ''}</p>`);
 }
@@ -141,11 +137,10 @@ function check(v) {
   return scr('check', `<h1 class="display h-m">${order.length === others.length + 1 ? `Alle ${zahl(order.length)} sind da` : `${Zahl(order.length)} Antworten`}</h1>${twin || hit ? `<p class="mute">Ähnliche Antworten? Antippen.</p>` : ''}<ul>${rows}${out.map((id) => `<li class="out" data-k="aus${id}"><span class="t">${text(id)}<small>Zufallstreffer</small></span><button type="button" class="undo" data-do="unhit:${id}">Zurück</button></li>`).join('')}</ul>${foot}`);
 }
 function readOut(v) {
-  const { S, g } = v, open = g.open || [], order = S.priv.secret?.order || [], i = g.cur, o = open.length;
-  const text = (k) => (order[k] === SOLUTION ? S.priv.secret.sol : S.priv.answers?.[authors(order[k])[0]]?.t) || '';
-  const grid = Array.from({ length: g.n }, (_, k) => `<button type="button" data-do="show:${k}" class="${k === i ? 'on' : ''}" ${k >= o ? 'disabled' : k === i ? '' : `style="background:${tileColor(k)}"`} aria-label="${LETTERS[k]}${k >= o ? ' ist noch verdeckt' : ' noch einmal zeigen'}">${LETTERS[k]}</button>`).join('');
-  return scr('readout', `${bar(v)}<div class="letters">${grid}</div><div class="read" data-k="${i}">${i == null ? '<span>Bereit?</span><h1>Erst aufdecken, dann vorlesen.</h1>' : `<span>Lies ${LETTERS[i]} laut vor</span><h1 class="${open[i].length > 45 ? 'long' : ''}">${esc(open[i])}</h1>`}</div>
-${o < g.n ? `<p class="mute after">${i == null ? 'Als Erstes' : 'Danach'} ${LETTERS[o]}: <strong>${esc(text(o))}</strong></p>${cta(`${LETTERS[o]} aufdecken`, 'reveal', 'huge')}` : `<p class="mute after">Noch mal hören? Tipp oben auf den Buchstaben.</p>${cta('Tippen freigeben', 'openVote', 'huge')}`}`);
+  const { g } = v, open = g.open || [], o = open.length;
+  const side = (k) => (k < 0 ? '<span>Bereit?</span><h1>Erst aufdecken, dann vorlesen.</h1>' : `<span>Lies ${LETTERS[k]} laut vor</span><h1 class="${open[k].length > 45 ? 'long' : ''}">${esc(open[k])}</h1>`);
+  return scr('readout', `${bar(v)}<div class="read${o ? ' turn' : ''}" data-k="${o}">${o ? `<div class="was" aria-hidden="true">${side(o - 2)}</div>` : ''}<div class="fresh">${side(o - 1)}</div></div>
+${o < g.n ? cta(`${LETTERS[o]} aufdecken`, 'reveal', 'huge') : cta('Tippen freigeben', 'openVote', 'huge')}`);
 }
 const waitVotes = (v) => scr('waiting', `${bar(v)}${waiting(v, v.others, '', (miss) => `<div class="foot"><button type="button" class="${miss ? 'ghost' : 'cta'}" data-do="resolve">${miss ? 'Trotzdem auflösen' : 'Auflösen'}</button></div>`)}`);
 function masterTruth(v) {

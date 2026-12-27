@@ -69,7 +69,7 @@ function answers(v, total) {
   const row = (i) => {
     if (i >= open.length) return `<li class="hidden"><span class="display">${LETTERS[i]}</span></li>`;
     const now = v.g.phase === 'read' && i === v.g.cur;
-    return `<li class="${now ? 'now' : 'open'}"><span class="tile" ${now ? '' : `style="background:${tileColor(i)}"`}>${LETTERS[i]}</span><span class="t" data-one=".72">${esc(open[i])}</span></li>`;
+    return `<li class="${now ? 'now' : 'open'}" data-l="${LETTERS[i]}"><span class="tile" ${now ? '' : `style="background:${tileColor(i)}"`}>${LETTERS[i]}</span><span class="t" data-one=".72">${esc(open[i])}</span></li>`;
   };
   const col = (a, b) => `<ul>${Array.from({ length: b - a }, (_, k) => row(a + k)).join('')}</ul>`;
   return `<div class="answers">${col(0, half)}${col(half, total)}</div>`;

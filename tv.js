@@ -38,7 +38,7 @@ function lobby(v) {
 /** Wer mitten im Spiel dazukommt: Am großen Bildschirm wählen, wo die Figur startet. */
 function late(v) {
   const { g, all } = v; if (['lobby', 'over'].includes(g.phase) || !g.pos) return '';
-  const [id, p] = all.find(([x]) => g.pos[x] == null) || []; if (!id) return '';
+  const [id, p] = all.find(([x]) => g.pos[x] == null) || []; if (!id || !standing(v)[id]) return ''; // Letzter steht noch am Start: nichts zu wählen
   return `<div class="newbie" data-k="${id}">${face(p.color, 52)}<b>${esc(p.name)} steigt ein</b><button type="button" class="cta" data-do="enterAt:${id}:last">Beim Letzten (${where(standing(v)[id])})</button><button type="button" class="ghost" data-do="enterAt:${id}:start">Am Start</button></div>`;
 }
 
